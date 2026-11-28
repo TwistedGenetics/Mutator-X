@@ -4,7 +4,7 @@
 Writes a hand-written MPC Plugin Skins folder (TUI.json, Q-Links.json and every PNG it uses) into helix-mpc/skins/.
 The SDK's build.py copies that folder verbatim to "Plugin Skins/" and skips its own ui.json generator.
 
-Design (MUTATOR X): the MUTATOR panel. Matte black ground, every Q-Link row of four is one navy screen strip in a thin
+Design (MUTATOR X): the MUTATOR panel. Black ground, every Q-Link row of four is one black strip (0.2.0: all-black casing) in a thin
 colour-A frame with a colour-A tag on the left (the tag is the section's on/off button where the section has one),
 navy text on the lit tag like the module's MUTATOR tag; lit knobs and buttons in colour A (mint), LEDs in colour B
 (cyan), white values and soft blue-grey names on navy. Waveform boxes are
@@ -24,8 +24,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MPC = os.path.dirname(HERE)
 
 # ---------------------------------------------------------------- palette (MUTATOR): black panel, navy screens, mint A, cyan B
-GROUND = (13, 13, 13)         # between the strips: the matte black panel
-STRIP = (14, 26, 44)          # strip body: the module's navy screen
+GROUND = (0, 0, 0)            # between the strips: the black panel (0.2.0: all-black casing)
+STRIP = (10, 10, 10)          # strip body: black casing (0.2.0; the display boxes stay navy screens)
 FRAME = (126, 224, 138)       # strip frame and the section tag: colour A (mint)
 INK = (8, 17, 32)             # dark text / lines on light parts (the screen navy)
 LINE = (238, 243, 246)        # light text / traces on dark parts
@@ -34,9 +34,9 @@ MUTED = "ff9fb0c0"            # names on the strips (the module's soft text)
 TAG_TEXT = "ff081120"         # captions on the lit tags
 ORANGE = (126, 224, 138)      # lit button / switch: colour A
 LED_ON = (63, 208, 216)       # section on: colour B LED
-LED_OFF = (40, 52, 70)
+LED_OFF = (44, 44, 44)
 ACCENT = (126, 224, 138)      # knob arcs, focus frame: colour A
-TRACK = (29, 44, 64)          # the screen's navy track
+TRACK = (40, 40, 40)          # knob track on the black strips
 KNOB_BODY = (20, 20, 20)      # clear knob over a lit encoder (dark cap, lit centre)
 SCREEN = (8, 17, 32)          # display boxes: the navy screen
 GRID = (22, 36, 58)
@@ -872,13 +872,25 @@ def pages():
                                 K(x + " Cross Amt", "Cross Amt", w=230), K(x + " Evolve", "Evolve", w=230)], toggle=x + " Genetic"),
                 S(x + " EVOLVE", [K(x + " Mutation", "Mutation", w=250), K(x + " Stability", "Stability", w=230),
                                   K(x + " Bass Lock", "Bass Lock", w=230), K(x + " Gen Morph", "Gen Morph", w=230)]),
-                S(x + " CLOCK", [K(x + " Evo Clock", "Clock", w=230), K(x + " Evo Rate", "Rate", vis=(x + " Evo Clock", 0, 4), w=200,
-                                   hidden="Free clock only"),
-                                 K(x + " Evo Div", "Division", vis=(x + " Evo Clock", 1, 4), w=200, hidden="Tempo clock only"),
-                                 TG(x + " Freeze", "Freeze", 150), VAL(x + " Organism", "Organism", 250)]),
-                S(x + " DO", [TG(x + " Step", "Step", 150), TG(x + " Reset", "Reset", 150), TG(x + " Capture", "Capture", 170),
-                              TG(x + " Save Table", "Save Table", 200)])]
+                # (0.2.0: ten clocks, Every; Chance and Freeze are in the parameter list. Rate: the Free and Random clocks)
+                S(x + " CLOCK", [K(x + " Evo Clock", "Clock", w=220), K(x + " Evo Rate", "Rate", w=180),
+                                 K(x + " Evo Div", "Division", vis=(x + " Evo Clock", 1, 10), w=190, hidden="Tempo clock only"),
+                                 K(x + " Every", "Every", w=170)]),
+                S(x + " DO", [TG(x + " Step", "Step", 130), TG(x + " Reset", "Reset", 130), TG(x + " Capture", "Capture", 150),
+                              TG(x + " Save Table", "Save Table", 180), VAL(x + " Organism", "Organism", 250)])]
     page(0, 6, "GENE A", gene("A"))
+
+    # ---- MUTATOR X 0.2.0: SPLICE (the cycle cut into slices that mutate on a clock), REPLAY and MUTATIONS
+    page(0, 7, "SPLICE", [
+        S("SPLICE", [SEG("Splice Target", "Target", ["Osc A", "Osc B"]), K("Slices", "Slices", w=190),
+                     K("Splice Style", "Style", w=220), K("Chop", "Chop", w=190)], toggle="Splice"),
+        S("SLICE\nSHAPE", [K("Slice Smooth", "Smooth", w=220), K("Splice Mix", "Mix", w=220), K("Return", "Return", w=220),
+                           K("Splice Glide", "Glide", w=220)]),
+        S("SPLICE\nCLOCK", [K("Splice Clock", "Clock", w=220), K("Splice Rate", "Rate", w=205),
+                            K("Splice Div", "Division", vis=("Splice Clock", 1, 10), w=190, hidden="Tempo clock only"),
+                            K("Splice Every", "Every", w=165), VAL("Pattern", "Pattern", 180)]),
+        S("REPLAY", [TG("Record", "Record", 140), TG("Lock", "Lock", 130), TG("Live", "Live", 120),
+                     K("Mutations", "Mutations", w=200), VAL("Replay", "Replay", 210)])])
 
     # ---- FILTER
     def filt(n):
@@ -921,10 +933,8 @@ def pages():
     page(3, 0, "LFO", [lfo(n) for n in range(1, 5)])
     page(3, 1, "LFO+", [S("LFO %d" % n, [TG("L%d Sync" % n, "Tempo Sync", 170), K("L%d Rise" % n, "Rise"), K("L%d Smooth" % n, "Smooth"),
                                          K("L%d Phase" % n, "Phase")]) for n in range(1, 5)])
-    # Steps per LFO (Steps shape), and Jump: while the Jump Macro is past half way, each LFO runs at its Jump x rate
-    page(3, 2, "STEPS/JUMP", [S("LFO\nSTEPS", [K("L%d Steps" % n, "LFO %d" % n) for n in range(1, 5)]),
-                              S("RATE\nJUMP", [K("L%d Jump" % n, "LFO %d" % n) for n in range(1, 5)]),
-                              S("JUMP\nMACRO", [PICK("Jump Macro", None, cols=8, labels=["M%d" % i for i in range(1, 9)])])])
+    # (MUTATOR X 0.2.0: LFO Steps and Rate Jump moved to the MACROS page and the Jump Macro to SCENES, which freed the
+    # STEPS/JUMP page for SPLICE)
 
     # ---- FX
     # Effects library slots: Insert 1 / 2 before the rack, FX 1 / 2 after it. The knob names follow the effect.
@@ -984,13 +994,16 @@ def pages():
         sub += 1
 
     # ---- MACROS
+    # Jump: while the Jump Macro is past half way, each LFO runs at its Jump x rate
     page(7, 0, "MACROS", [S("MACROS\n1-4", [K("Macro %d" % i, "Macro %d" % i) for i in range(1, 5)]),
-                          S("MACROS\n5-8", [K("Macro %d" % i, "Macro %d" % i) for i in range(5, 9)])])
+                          S("MACROS\n5-8", [K("Macro %d" % i, "Macro %d" % i) for i in range(5, 9)]),
+                          S("LFO\nSTEPS", [K("L%d Steps" % n, "LFO %d" % n) for n in range(1, 5)]),
+                          S("RATE\nJUMP", [K("L%d Jump" % n, "LFO %d" % n) for n in range(1, 5)])])
     # Pad scenes: 16 snapshots of the macros; touch one to morph there, Store saves the macros into the lit one
     page(7, 1, "SCENES", [S("SCENE", [PICK("Scene", None, cols=8, labels=[str(i) for i in range(1, 17)], bw=118)]),
                           S("SCENE\nSETUP", [K("Scene Morph", "Morph Time"), TG("Store Scene", "Store", 170),
-                                             TG("Scene Pads", "Scene Pads", 190)]),
-                          S("FILTH", [K("Filth", "Filth (Mod Wheel)", w=360)]),
+                                             TG("Scene Pads", "Scene Pads", 190), K("Filth", "Filth (Mod Wheel)", w=300)]),
+                          S("JUMP\nMACRO", [PICK("Jump Macro", None, cols=8, labels=["M%d" % i for i in range(1, 9)])]),
                           # (0.5.2: moved here from BROWSE, which now has the name keyboard)
                           S("PADS", [TG("Pad Browse", "Pad Browse", 190), PICK("Pad Bank", "Pad\nBank", cols=4, where="left")])])
 

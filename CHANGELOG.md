@@ -1,5 +1,41 @@
 # MUTATOR X version history
 
+## 0.2.0 (28 Nov 2026): MUTATOR v0.9b (Splice, Replay, Mutations), black casing, the lit MUTATOR
+
+Matches **MUTATOR v0.9b** (artifact version 1795882639-079b: genetics.js v0.2, splice.js v0.1, the Replay and
+Mutations settings). Copy in `docs/upstream/mutator-v0.9b/`. See [docs/MERGE.md](docs/MERGE.md#mutator-v09b-update-mutator-x-020).
+
+- **Genetics v0.2**: Drift up to +-9 dB a generation (missing harmonics grow back), harder Thin and Odd/Even,
+  Corrupt spikes more often, **Formant** replaces Phase (a vowel-like peak that moves; same choice slot), the
+  crossover "Dominant" is now called **Louder**, Stability pulls back more gently (x0.3).
+- **Mutations** (global: Normal / Mid / Crazy): scales every mutator (size, stability, chop, return, bass lock,
+  Free / Random speed, Every) and adds **wild moves** (octave leap, hollow, tilt, scream, scramble; for Splice:
+  reverse all, drop half, full shuffle).
+- **Clocks**: Note Off, New Note (legato), LFO (LFO 1 cycle), Perf Step, Perf Loop and Random join Free / Tempo /
+  Note On / Manual; **Every** (only each Nth event) and **Chance** for each mutator. Note events are counted once per
+  key (a chord is one event).
+- **SPLICE** mutator: the target oscillator's cycle in 2-32 slices that shuffle, reverse, stutter, gate, invert or
+  change speed a little more on each tick of its own clock; Chop, Return, Lock 1st, Seed, edge Smooth, Mix, Glide
+  between patterns; Step / Back / Straight. Pure phase maths in the oscillator's table read (no buffers).
+- **REPLAY**: every note's mutations are kept; **Lock** replays the last note's on every key press (Record arms a
+  take that stops on key up or on a second press). Timing As Played / Clock Steps; Play One Shot / Loop / Ping-Pong;
+  Sync to 1/16 ... 4 bars.
+- 5 **Splice** presets (68 in all): Chopped Reese, Amen Slice Bass, Reverse Hoover, Gated Organ Stab, Spliced DNA.
+  The 4 Genetic presets whose sound changed with genetics v0.2 have new golden renders; the 54 HELIX ones are unchanged.
+- **Black casing**: desktop panels and background are black (flat, outlined); MPC strips and ground black. Screens
+  stay navy.
+- **The backlit MUTATOR** (desktop header): the module's frosted word with 6 LEDs behind a diffuser, simulated: the
+  LED gradient, a glow through the frosting and the printed grey outline. Click it for the light source (Wave pos,
+  Envelope, Filter, LFO 1, Performer, Mutation, Disco, Clock, Fixed, Off), style (Slide / Pulse / Whole word),
+  brightness, fixed fade / spread. Colours follow the theme. Engine: `Engine::lightMonitor()`.
+- Desktop: new **SPLICE** tab (Splice, Replay, Mutations); Every and Chance on the MUTATOR tab.
+- MPC: new **SPLICE** page (OSC key: Splice, Slice Shape, Splice Clock, Replay + Mutations + readouts); Every on
+  GENE A / B; LFO Steps and Rate Jump moved to MACROS and the Jump Macro to SCENES (Filth joined Scene Setup) to stay
+  within 32 pages. Freeze, Seed, Split, Max Gens, Recall and Auto Capture per organism, Chance, and the Splice / Replay
+  settings not on the page are in the MPC's parameter list.
+- Tests: `test_mutators` (genetics v0.2, wild moves, clocks, Every / Chance, Splicer rules and determinism, splice
+  in the engine, Replay lock / record); 23 suites.
+
 ## 0.1.0 (28 Nov 2026): HELIX + MUTATOR in equilibrium
 
 Based on **HELIX 0.5.5** (`TwistedGenetics/Twisted-Helix` 00fa808) and **MUTATOR v0.9** (genetic Osc 1; engine.js

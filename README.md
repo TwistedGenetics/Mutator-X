@@ -27,6 +27,15 @@ bar apart, 6.2 dB two bars apart) and its fundamental and second harmonic do not
 |---|---|
 | ![MUTATOR tab](docs/img/mutatorx_mutator.png) | ![GENE A on the MPC](docs/img/mpc_gene_a.png) |
 
+**0.2.0** (MUTATOR v0.9b): the **Splice** mutator (the cycle cut into slices that reorder, reverse, stutter and gate
+on a clock), **Replay** (lock a note's mutations and play them back on every key), **Mutations** Normal / Mid / Crazy
+with wild moves, ten evolution clocks with Every and Chance, an all-black casing, and the module's **backlit
+MUTATOR** word simulated in the plugin's header (click it: Disco, Wave pos, Envelope, Clock ...).
+
+| Desktop (SPLICE tab) | MPC (SPLICE) |
+|---|---|
+| ![SPLICE tab](docs/img/mutatorx_splice.png) | ![SPLICE on the MPC](docs/img/mpc_splice.png) |
+
 | Document | What |
 |---|---|
 | [docs/MUTATORX-GUIDE.md](docs/MUTATORX-GUIDE.md) | How to play the genetic oscillator (desktop and MPC) |

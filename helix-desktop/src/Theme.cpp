@@ -17,10 +17,10 @@ juce::Typeface::Ptr HelixLookAndFeel::getTypefaceForFont(const juce::Font& f) { 
 static Theme mutatorTheme(const char* name, juce::uint32 a, juce::uint32 b)
 {
     return {name, true,
-            juce::Colour(0xff0d0d0d),   // bg: the panel
-            juce::Colour(0xff151515),   // panel: section plates
-            juce::Colour(0xff1c1c1c),   // panel2: buttons, menus
-            juce::Colour(0xff3a3a3a),   // edge
+            juce::Colour(0xff000000),   // bg: the panel (black casing, MUTATOR X 0.2.0)
+            juce::Colour(0xff000000),   // panel: section plates (black, outlined by edge)
+            juce::Colour(0xff121212),   // panel2: buttons, menus
+            juce::Colour(0xff2e2e2e),   // edge
             juce::Colour(0xfff2f4f3),   // text
             juce::Colour(0xff9fb0c0),   // muted (the module screen's soft text)
             juce::Colour(a),            // accent = colour A

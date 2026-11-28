@@ -159,6 +159,7 @@ void Voice::computeModulation(const EngineContext& ctx, int n)
     src[SRC_GEN_B_ACT] = ctx.genActivity[1];
     src[SRC_GEN_A_DRIFT] = ctx.genDrift[0];
     src[SRC_GEN_B_DRIFT] = ctx.genDrift[1];
+    lastEnv_ = src[SRC_ENV1]; lastLfo1_ = src[SRC_LFO1]; lastPerf1_ = src[SRC_PERF1];
 
     // Matrix
     std::memcpy(vp_, p, sizeof(float) * kNumParams);
@@ -304,6 +305,15 @@ void Voice::renderOsc(const EngineContext& ctx, int s, const float* other, int n
     {
         if ((int)p[P_MO_PM_TGT] & bit) { mod.pm = mo_buf_; mod.pmAmt = p[P_MO_PM_AMT]; }
         if (((int)p[P_MO_POS_TGT] & bit) && !genetic) { mod.posMod = mo_buf_; mod.posAmt = p[P_MO_POS_AMT]; }
+    }
+    if (ctx.spTarget == s && ctx.spCur)
+    {
+        mod.splice = ctx.spCur;
+        mod.splicePrev = ctx.spPrev;
+        mod.spliceXf0 = ctx.spXf0;
+        mod.spliceXf1 = ctx.spXf1;
+        mod.spliceSmooth = p[P_SP_SMOOTH];
+        mod.spliceMix = p[P_SP_MIX];
     }
     osc_[s].render(ctx.table[s], b, mod, oscL_[s], oscR_[s], oscM_[s], n);
     if (moOn_ && ((int)p[P_MO_RM_TGT] & bit))

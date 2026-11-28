@@ -11,6 +11,7 @@
 #include "helix/Math.h"
 #include "helix/TableRead.h"
 #include "helix/Halfband.h"
+#include "helix/Splice.h"
 
 namespace helix {
 
@@ -47,6 +48,11 @@ struct OscModInputs
     float pmAmt = 0.0f;
     const float* posMod = nullptr;
     float posAmt = 0.0f;
+    // SPLICE mutator (MUTATOR X 0.2.0): the cycle read through a slice pattern, crossfading from the previous
+    // pattern (xf0 -> xf1 over the block), smoothed slice edges, dry/wet mix.
+    const splice::Pattern* splice = nullptr;
+    const splice::Pattern* splicePrev = nullptr;
+    float spliceXf0 = 1.0f, spliceXf1 = 1.0f, spliceSmooth = 0.3f, spliceMix = 1.0f;
 };
 
 class WtOscillator

@@ -5,6 +5,7 @@
 #include "helix/ModSystem.h"
 #include "helix/WavetableGen.h"
 #include "helix/WavetableImport.h"
+#include <tuple>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -124,6 +125,15 @@ static ParamDef extraDefs[kMpcNumParams - kMpcReserveEnd] = {
                    {"mpc_g" s "_info", S " Organism", ParamKind::Linear, 0, 1, 0, "", nullptr, false},
     GENP("a", "A") GENP("b", "B")
 #undef GENP
+    {"mpc_sp_step", "Splice Step", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_sp_back", "Splice Back", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_sp_straight", "Straight", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_sp_info", "Pattern", ParamKind::Linear, 0, 1, 0, "", nullptr, false},
+    {"mpc_rp_record", "Record", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_rp_lock", "Lock", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_rp_live", "Live", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_rp_clear", "Clear Replay", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_rp_info", "Replay", ParamKind::Linear, 0, 1, 0, "", nullptr, false},
 };
 
 char nameKeyChar(int k)
@@ -414,7 +424,26 @@ bool HelixMpcApp::formatValue(int index, float plain, std::string& out) const
         case MP_LOAD: case MP_MUTATE: case MP_S2T_GO: case MP_SCENE_STORE:
         case MP_GEN_STEP: case MP_GEN_BACK: case MP_GEN_RESET: case MP_GEN_CAPTURE: case MP_GEN_SAVE:
         case MP_GENB_STEP: case MP_GENB_BACK: case MP_GENB_RESET: case MP_GENB_CAPTURE: case MP_GENB_SAVE:
+        case MP_SP_STEP: case MP_SP_BACK: case MP_SP_STRAIGHT: case MP_RP_RECORD: case MP_RP_LOCK: case MP_RP_LIVE: case MP_RP_CLEAR:
             out = plain >= 0.5f ? "..." : "Press"; return true;
+        case MP_SP_INFO:
+        {
+            const SpliceInfo si = const_cast<Engine&>(engine_).spliceInfo();
+            if (!si.active) { out = "Off"; return true; }
+            std::snprintf(buf, sizeof buf, "Pat %d  %d/%d", si.generation, si.changed, si.slices);
+            out = buf;
+            return true;
+        }
+        case MP_RP_INFO:
+        {
+            const ReplayInfo ri = const_cast<Engine&>(engine_).replayInfo();
+            if (ri.recording) std::snprintf(buf, sizeof buf, "Rec %d", ri.events);
+            else if (ri.armed) std::snprintf(buf, sizeof buf, "Armed");
+            else if (ri.on) std::snprintf(buf, sizeof buf, "Locked %.1fs", (double)ri.length);
+            else std::snprintf(buf, sizeof buf, "Live");
+            out = buf;
+            return true;
+        }
         case MP_GEN_INFO: case MP_GENB_INFO:
         {
             const int slot = index == MP_GEN_INFO ? 0 : 1;
@@ -1001,6 +1030,28 @@ void HelixMpcApp::tick()
             const float v = getParam(b + 5) > 0.5f ? 0.0f : 1.0f;   // flip so the readout redraws
             setParam(b + 5, v);
             platform_.notifyParameter(b + 5, v);
+        }
+    }
+    // MUTATOR X 0.2.0: splice and replay commands and readouts
+    if (trigger(MP_SP_STEP)) engine_.spliceCommand(SC_STEP);
+    if (trigger(MP_SP_BACK)) engine_.spliceCommand(SC_BACK);
+    if (trigger(MP_SP_STRAIGHT)) engine_.spliceCommand(SC_RESET);
+    if (trigger(MP_RP_RECORD)) engine_.replayCommand(RC_RECORD);
+    if (trigger(MP_RP_LOCK)) engine_.replayCommand(RC_LOCK);
+    if (trigger(MP_RP_LIVE)) engine_.replayCommand(RC_OFF);
+    if (trigger(MP_RP_CLEAR)) engine_.replayCommand(RC_CLEAR);
+    {
+        const SpliceInfo si = engine_.spliceInfo();
+        const int sk = si.active ? si.generation * 64 + si.changed : -1;
+        const ReplayInfo ri = engine_.replayInfo();
+        const int rk = (ri.on ? 1 : 0) + (ri.armed ? 2 : 0) + (ri.recording ? 4 : 0) + 8 * ri.events + 4096 * (int)(ri.length * 10.0f);
+        for (auto [p, k, last] : {std::tuple<int, int, int*>{MP_SP_INFO, sk, &lastSpShown_}, {MP_RP_INFO, rk, &lastRpShown_}})
+        {
+            if (k == *last) continue;
+            *last = k;
+            const float v = getParam(p) > 0.5f ? 0.0f : 1.0f;
+            setParam(p, v);
+            platform_.notifyParameter(p, v);
         }
     }
     syncNameEditor();

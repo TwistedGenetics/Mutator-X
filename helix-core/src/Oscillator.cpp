@@ -183,7 +183,9 @@ void WtOscillator::render(const Wavetable* wt, const OscBlock& b, const OscModIn
     a1max = std::min(a1max, lim1);
     // Sync / formant windows widen every harmonic by about +-2x the squeeze ratio: read one octave duller.
     const bool windowed = w0 == Warp::Sync || w0 == Warp::Formant || w1 == Warp::Sync || w1 == Warp::Formant;
-    const float speed = warpSpeed(w0, a0max) * warpSpeed(w1, a1max) * (windowed ? 2.0f : 1.0f);
+    const splice::Pattern* spl = mod.splice;
+    const bool splDouble = spl && (spl->hasDouble || (mod.splicePrev && mod.splicePrev->hasDouble));
+    const float speed = warpSpeed(w0, a0max) * warpSpeed(w1, a1max) * (windowed ? 2.0f : 1.0f) * (splDouble ? 2.0f : 1.0f);
     const bool phase0 = isPhaseWarp(w0), phase1 = isPhaseWarp(w1);
     const bool out0 = isOutputWarp(w0), out1 = isOutputWarp(w1);
     auto modFor = [&](Warp w) -> const float* {
@@ -225,7 +227,10 @@ void WtOscillator::render(const Wavetable* wt, const OscBlock& b, const OscModIn
     float pos = b.pos0, lev = b.level0, a0 = b.warpAmt0[0], a1 = b.warpAmt0[1];
 
     // Fast path: no warps, no oversampling -> four lanes at a time (NEON / SSE), scalar gathers.
-    const bool simd = w0 == Warp::Off && w1 == Warp::Off && os == 1;
+    const bool simd = w0 == Warp::Off && w1 == Warp::Off && os == 1 && !spl;
+    float spXf = mod.spliceXf0;
+    const float dSpXf = (mod.spliceXf1 - mod.spliceXf0) * (1.0f / (float)n);
+    const float spSm = mod.spliceSmooth, spMix = mod.spliceMix;
     alignas(16) float phs[8] = {0}, incs[8] = {0}, gl[8] = {0}, gr[8] = {0}, gm[8] = {0};
     const int groups = (lanes_ + 3) / 4;
     if (simd)
@@ -325,7 +330,14 @@ void WtOscillator::render(const Wavetable* wt, const OscBlock& b, const OscModIn
                     float q = pmIn ? wrap01(p + pmOff) : p;
                     if (phase0) q = warpPhase(w0, q, aa0, ms0);
                     if (phase1) q = warpPhase(w1, q, aa1, ms1);
-                    float s = read(q);
+                    float s;
+                    if (spl)
+                    {
+                        float y = spl->play(q, spSm, read);
+                        if (mod.splicePrev && spXf < 1.0f) { const float z = mod.splicePrev->play(q, spSm, read); y = z + (y - z) * spXf; }
+                        s = spMix >= 0.999f ? y : read(q) * (1.0f - spMix) + y * spMix;
+                    }
+                    else s = read(q);
                     if (out0) s = warpOutput(w0, s, p, aa0, ms0);
                     if (out1) s = warpOutput(w1, s, p, aa1, ms1);
                     sl += s * gainL_[k];
@@ -342,7 +354,7 @@ void WtOscillator::render(const Wavetable* wt, const OscBlock& b, const OscModIn
             r[i] += outR * lev;
             mono[i] = sm * lev;
         }
-        pos += dPos; lev += dLev; a0 += dA0; a1 += dA1;
+        pos += dPos; lev += dLev; a0 += dA0; a1 += dA1; spXf += dSpXf;
     }
     if (simd) for (int k = 0; k < lanes_; ++k) phase_[k] = phs[k];
 }

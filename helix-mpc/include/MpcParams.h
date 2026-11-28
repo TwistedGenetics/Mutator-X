@@ -49,6 +49,9 @@ enum MpcParam : int
     // ("Gen 42 Shift", value flips to redraw). Organism s: MP_GEN_STEP + 6s ... MP_GEN_INFO + 6s
     MP_GEN_STEP, MP_GEN_BACK, MP_GEN_RESET, MP_GEN_CAPTURE, MP_GEN_SAVE, MP_GEN_INFO,
     MP_GENB_STEP, MP_GENB_BACK, MP_GENB_RESET, MP_GENB_CAPTURE, MP_GENB_SAVE, MP_GENB_INFO,
+    // MUTATOR X 0.2.0 splice commands, replay commands and a read-only readout each (value flips to redraw)
+    MP_SP_STEP, MP_SP_BACK, MP_SP_STRAIGHT, MP_SP_INFO,
+    MP_RP_RECORD, MP_RP_LOCK, MP_RP_LIVE, MP_RP_CLEAR, MP_RP_INFO,
     kMpcParamEnd
 };
 constexpr int kMpcNumParams = kMpcParamEnd;

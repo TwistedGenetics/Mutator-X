@@ -21,6 +21,7 @@
 #include "helix/ModSystem.h"
 #include "helix/Params.h"
 #include "helix/SpscQueue.h"
+#include "helix/Splice.h"
 #include "helix/Voice.h"
 #include "helix/Wavetable.h"
 #include <atomic>
@@ -52,10 +53,43 @@ struct EngineContext
     bool genOn[kNumTableSlots] = {false, false};
     float genMorph0[kNumTableSlots] = {1.0f, 1.0f}, genMorph1[kNumTableSlots] = {1.0f, 1.0f};
     float genActivity[kNumTableSlots] = {0.0f, 0.0f}, genDrift[kNumTableSlots] = {0.0f, 0.0f};
+    // Splice mutator (MUTATOR X 0.2.0): which oscillator (-1 = off), current / previous pattern and the
+    // crossfade between them over this block
+    int spTarget = -1;
+    const splice::Pattern* spCur = nullptr;
+    const splice::Pattern* spPrev = nullptr;
+    float spXf0 = 1.0f, spXf1 = 1.0f;
 };
 
 // Commands for the genetic oscillator (any thread; carried out by the next genetic service).
 enum GeneticCommand : int { GC_STEP = 1, GC_BACK = 2, GC_RESET = 4, GC_CAPTURE = 8, GC_CLEAR_CAPTURE = 16 };
+
+// Splice mutator commands (any thread)
+enum SpliceCommand : int { SC_STEP = 1, SC_BACK = 2, SC_RESET = 4 };
+struct SpliceInfo
+{
+    bool active = false;
+    int generation = 0, slices = 8, changed = 0, lastStyle = 0;
+    splice::Pattern pattern;    // for displays
+};
+
+// REPLAY (MUTATOR X 0.2.0): record the mutations of one note, then play them back the same on every key press.
+enum ReplayCommand : int { RC_RECORD = 1, RC_LOCK = 2, RC_OFF = 4, RC_CLEAR = 8 };
+struct ReplayInfo
+{
+    bool on = false, armed = false, recording = false, playing = false, haveLastNote = false;
+    int events = 0;
+    float length = 0.0f, position = 0.0f;   // seconds
+};
+
+// What the desktop's backlit MUTATOR word follows (any thread; the newest voice and the output)
+struct LightMonitor
+{
+    float env = 0.0f, lfo = 0.0f, perf = 0.0f;   // newest voice: Env 1 0..1, LFO 1 / Performer 1 -1..1
+    float level = 0.0f, low = 0.0f, high = 0.0f; // output RMS: full band, bass (< ~180 Hz), treble (> ~2.5 kHz)
+    bool voice = false;
+    float bpm = 120.0f;
+};
 
 struct GeneticInfo
 {
@@ -111,6 +145,12 @@ public:
     std::vector<float> geneticCapture(int slot) const;
     bool exportGeneticCapture(int slot, const std::string& path, std::string* error = nullptr) const;
 
+    // ---- Splice and Replay mutators (MUTATOR X 0.2.0) ----
+    void spliceCommand(int commands);              // SpliceCommand bits, any thread
+    SpliceInfo spliceInfo() const;                 // non-real-time
+    void replayCommand(int commands);              // ReplayCommand bits, any thread
+    ReplayInfo replayInfo() const;                 // non-real-time
+
     // ---- Monitoring (any thread) ----
     // Live (modulated) value of a parameter, normalised 0..1, from the most recently started voice.
     float liveNormalised(int index) const { return live_[index].load(std::memory_order_relaxed); }
@@ -131,6 +171,7 @@ public:
     bool heavyFxActive() const { return heavyFx_.load(std::memory_order_relaxed); }
 
     double sampleRate() const { return sampleRate_; }
+    LightMonitor lightMonitor() const;
 
 private:
     void handleMidi(const MidiMsg& m);
@@ -217,11 +258,72 @@ private:
     float genMorph_[kNumTableSlots] = {1.0f, 1.0f};
     float genAct_[kNumTableSlots] = {0.0f, 0.0f};
     int genSeenGeneration_[kNumTableSlots] = {0, 0};
-    double genFreeAcc_[kNumTableSlots] = {0.0, 0.0};
-    long long genLastDiv_[kNumTableSlots] = {-1, -1};
     void geneticClock(int n);
 
+    // ---- mutator clocks (audio thread): one per mutator, 0 = Genetic A, 1 = Genetic B, 2 = Splice ----
+    struct MutClock { double acc = 0.0; long long lastDiv = -1; int evN = 0; gen::Rng rng{0x5EED}; };
+    MutClock mclk_[3];
+    int evNoteOn_ = 0, evNoteOff_ = 0, evNewNote_ = 0, keysDown_ = 0;
+    bool keyDown_[128] = {};
+    float lastLfoPh_ = 0.0f;
+    long long lastPerfN_ = -1;
+    int lastPerfStep_ = 0;
+    bool evLfo_ = false, evPerfStep_ = false, evPerfLoop_ = false;
+    int mutClockTicks(int m, int clock, float rate, int div, int every, float chance, float dt);
+    std::atomic<int> gateHeldA_{0};                 // keys down, for Replay
+    std::atomic<uint32_t> noteOnSerial_{0};
+    std::atomic<uint64_t> samplesDone_{0};
+
+    // ---- splice (non-real-time side under nrt_; audio side below) ----
+    void serviceSplice();
+    splice::Splicer splicer_;
+    bool spActive_ = false;
+    uint32_t spTicksSeen_ = 0;
+    int spSlicesSeen_ = -1;
+    uint32_t spSeedSeen_ = 0;
+    std::atomic<uint32_t> spTicks_{0};
+    std::atomic<int> spCmd_{0};
+    // triple buffer: the service writes spBuf_[spBack_], publishes by swapping with the middle; the audio
+    // thread takes the middle when it is fresh
+    splice::Pattern spBuf_[3];
+    int spBack_ = 0, spFront_ = 2;
+    std::atomic<int> spMiddle_{1 | 0};               // index | (fresh << 2)
+    void publishPattern(const splice::Pattern& p);
+    // audio side
+    splice::Pattern spCur_, spPrev_;
+    float spXf_ = 1.0f;
+    bool spHave_ = false;
+
+    // ---- replay (non-real-time side under nrt_) ----
+    struct MutSnap { bool used = false; gen::Genome anc, cur; uint32_t rng = 1; splice::State sp; };
+    struct ReplayEvent { double t; int m; MutSnap s; };
+    struct ReplayTake { MutSnap start[3]; std::vector<ReplayEvent> ev; double len = 0.0; bool done = false; double t0 = 0.0; };
+    void serviceReplay();
+    bool mutatorOn(int m) const;
+    MutSnap snapMutator(int m) const;
+    void loadMutator(int m, const MutSnap& s);
+    void mutatorStepped(int m);                    // log a mutation into the recordings
+    bool replayOwns(int m) const;
+    void replayStart(const ReplayTake& t);
+    void replaySet(bool on);
+    double replayLoopLen() const;
+    double replayPosAt(double pt) const;
+    void replayApplyAt(double pos);
+    void replayAdvance(int m);
+    double nowSec() const { return (double)samplesDone_.load(std::memory_order_relaxed) / sampleRate_; }
+    std::atomic<int> rpCmd_{0};
+    bool rpOn_ = false, rpArmed_ = false, rpPlaying_ = false;
+    std::unique_ptr<ReplayTake> rpRec_, rpData_, rpBuf_, rpLast_;
+    MutSnap rpLive_[3];
+    int rpCi_[3] = {-1, -1, -1}, rpIx_[3] = {0, 0, 0};
+    double rpPt_ = 0.0, rpPos_ = 0.0, rpLastNow_ = 0.0;
+    uint32_t rpSerialSeen_ = 0;
+    bool rpHeldSeen_ = false;
+    bool rpSpliceDirty_ = false;
+
     std::atomic<float> live_[kNumParams];
+    std::atomic<float> mon_[8];
+    float monLp_ = 0.0f, monHpLp_ = 0.0f;
     std::atomic<int> activeVoices_{0};
     std::atomic<float> cpuLoad_{0.0f};
     std::atomic<float> voiceLoad_[kMaxVoices];

@@ -45,11 +45,28 @@ feature, or on the backlog below with a reason.
 | Presets | 132 in 10 banks (MUTATOR engine) | 54 | HELIX's 54 **+ 9 Genetic**. MUTATOR's 132 use the module's engine and do not map 1:1: **backlog** (re-voice the best on MUTATOR X) |
 | Look | black 28 HP panel, navy screen, Montserrat, theme pairs (Green>Blue, Orange>Gold, Purple>Pink, Cyan>Magenta, White>Blue), stacked waves | Copper / Paper / Massive themes, Concrete Rack MPC skin | **MUTATOR's** on desktop and MPC (see below) |
 
+## MUTATOR v0.9b update (MUTATOR X 0.2.0)
+
+| MUTATOR v0.9b | MUTATOR X 0.2.0 |
+|---|---|
+| genetics.js v0.2 (Drift, Thin, Odd/even, Formant, Corrupt, wild moves, Stability x0.3, "Louder") | ported line for line into `Genetics.cpp` (Formant takes Phase's slot; MUTATOR X's own Invert / Cluster stay) |
+| Settings > Mutations (Normal / Mid / Crazy, `MI()`) | global parameter **Mutations**, same table (`gen::intensity`) |
+| Mutator clocks: Free, Gate, Clock, Perf step, Manual, CV 1-3, LFO, Gate off, New note, Perf loop, M1-M4 loop, Random; Every; Chance | Free, **Tempo** (host / own clock = MUTATOR's Clock jack), **Note On** (= Gate), Manual, **Note Off** (= Gate off), New Note, LFO (LFO 1), Perf Step, Perf Loop, Random; Every; Chance. CV 1-3 and M1-M4 loop left out (jacks, motion lanes) |
+| SPLICE mutator (splice.js, engine `spliceFn`) | ported: `Splice.h/.cpp` (Splicer, pattern) + the oscillator's table read; target Osc A / B; Glide = MUTATOR's Smooth (gxt) |
+| Mutator Target (Osc 1 / 2 / 3) | Genetic is already per oscillator; Splice has Target Osc A / B (Osc 3 is the Character osc here, not sliceable) |
+| REPLAY (record a note's mutations, Lock the last note, Timing, Play, Sync, Rec until) | ported for the mutators' states (`MutatorService.cpp`) |
+| REPLAY's modulation frames (CV, M1-M4, LFO ... at 100 Hz) and 8 save slots | **backlog** (in a DAW the host's automation already replays modulation; slots need a file format) |
+| Genetic "Shape genes" (nudging Morph / Mutate / Fold / FM) and Warp jumps | **backlog** |
+| Backlit MUTATOR word: 6 LEDs, sources, styles, themes, Disco | **simulated** on the desktop header (`MutatorLight.h`, ported from `drawHelixLight` / `discoFeed`); sources mapped: CV 1-3 -> gone, Motion M1 / M2 -> Mutation (genetic activity + splice moves), Clock -> host tempo |
+| Lit RGB encoders / jog | the desktop's clear knobs already glow colour A (0.1.0) |
+| Settings > Home knobs, Preview | left out (module navigation; the desktop browser previews by loading) |
+| massive.json / massive.wav wavetable bank | **not imported**: a bank named after a commercial synth's library; MUTATOR X ships no third-party waveform libraries |
+
 ## Left out: modular-only
 
 Not part of a plugin or an MPC instrument, so not ported: CV inputs 1-3 and their CV / Gate / Clock / Chord modes,
 V/OCT and GATE, the CLOCK jack (the host tempo replaces it), CV outputs, the VCA Drone mode, the microSD slot and its
-screens, the backlit MUTATOR word and its light sources (Wave, Envelope, Disco ...), the lit RGB encoders, jog wheel,
+screens, the lit RGB encoders, jog wheel (0.2.0: the backlit MUTATOR word is simulated on the desktop, see above),
 soft knobs A-D and panel buttons (HOME / MENU / SAVE / MUTATOR), Motion-lane encoder recording, the 28 HP panel,
 Daisy firmware notes (SDRAM, magic-circle oscillators, int16 buffers).
 
@@ -70,7 +87,8 @@ Daisy firmware notes (SDRAM, magic-circle oscillators, int16 buffers).
 
 ## Backlog (to bring MUTATOR X fully level with MUTATOR v0.9)
 
-1. Perf-step evolution clock (MUTATOR's "Perf step": one generation per performer step).
+1. ~~Perf-step evolution clock~~ (done in 0.2.0). Replay's modulation frames and save slots; Shape genes and
+   Warp jumps (MUTATOR v0.9b).
 2. Chords: Diatonic mode (key, scale, chord type), inversion / voice leading, strum, bass note.
 3. Osc 3 "Craft" modifiers as a Character-oscillator engine.
 4. Space: Shimmer Up / Shimmer Down / Black Hole Horizon modes in Super-Massive.

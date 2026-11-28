@@ -130,6 +130,10 @@ public:
         div_ = pg.combo(P_GA_DIV + o, this, "Evo Div");
         rate_ = pg.knob(P_GA_RATE + o, this, "Evo Rate");
         maxgen_ = pg.knob(P_GA_MAXGEN + o, this, "Max Gens");
+        every_ = pg.combo(slot == 0 ? P_GA_EVERY : P_GB_EVERY, this, "Every");
+        chance_ = pg.knob(slot == 0 ? P_GA_CHANCE : P_GB_CHANCE, this, "Chance");
+        every_->box().setTooltip("Every: only each Nth clock event breeds a generation");
+        chance_->setTooltip("Chance: each clock event breeds with this probability");
         recall_ = pg.combo(P_GA_RECALL + o, this, "Recall");
         freeze_ = pg.toggle(P_GA_FREEZE + o, this, "Freeze");
         autocap_ = pg.toggle(P_GA_AUTOCAP + o, this, "Auto");
@@ -174,9 +178,14 @@ public:
         row(c.removeFromTop(rh), type_, lock_, {evolve_, stab_, morph_});
         auto r3 = c.removeFromTop(rh);
         clock_->setBounds(r3.removeFromLeft(138).withSizeKeepingCentre(130, 44));
-        div_->setBounds(r3.removeFromLeft(138).withSizeKeepingCentre(130, 44));
-        const int kw = r3.getWidth() / 3;
-        rate_->setBounds(r3.removeFromLeft(kw));
+        every_->setBounds(r3.removeFromLeft(104).withSizeKeepingCentre(96, 44));
+        const int kw = r3.getWidth() / 4;
+        {   // Rate (Free / Random) and Div (Tempo) share a place
+            auto rr = r3.removeFromLeft(kw);
+            rate_->setBounds(rr);
+            div_->setBounds(rr.withSizeKeepingCentre(kw - 4, 44));
+        }
+        chance_->setBounds(r3.removeFromLeft(kw));
         maxgen_->setBounds(r3.removeFromLeft(kw));
         recall_->setBounds(r3.removeFromTop(r3.getHeight() / 2 + 6).withSizeKeepingCentre(kw - 6, 44));
         freeze_->setBounds(r3.withSizeKeepingCentre(kw - 6, 24));
@@ -196,8 +205,9 @@ public:
         info_.setColour(juce::Label::textColourId, gi.captured > 0 ? theme().accent : theme().muted);
         // the divider only matters on the Tempo clock, the rate only on Free
         const int clk = page_.proc.engine().params().getInt(P_GA_CLOCK + slot_ * (P_GB_ON - P_GA_ON));
-        div_->setEnabled(clk == gen::CK_TEMPO);
-        rate_->setEnabled(clk == gen::CK_FREE);
+        div_->setVisible(clk == gen::CK_TEMPO);
+        rate_->setVisible(clk != gen::CK_TEMPO);
+        rate_->setEnabled(clk == gen::CK_FREE || clk == gen::CK_RANDOM);
     }
 
 private:
@@ -218,7 +228,8 @@ private:
     int slot_;
     mutatorx::DnaView* dna_ = nullptr;
     ParamCombo *parent_, *xmode_, *type_, *lock_, *clock_, *div_, *recall_;
-    ParamKnob *xamt_, *split_, *seed_, *evolve_, *stab_, *morph_, *rate_, *maxgen_;
+    ParamKnob *xamt_, *split_, *seed_, *evolve_, *stab_, *morph_, *rate_, *maxgen_, *chance_;
+    ParamCombo* every_;
     ParamToggle *freeze_, *autocap_;
     juce::OwnedArray<juce::TextButton> buttons_;
     juce::Label info_;

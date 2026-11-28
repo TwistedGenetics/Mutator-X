@@ -11,6 +11,7 @@
 #include "PluginProcessor.h"
 #include "Theme.h"
 #include "Widgets.h"
+#include "MutatorLight.h"
 #include <map>
 #include <memory>
 #include <vector>
@@ -81,6 +82,7 @@ private:
     // header
     juce::TextButton prev_{"<"}, next_{">"}, presetBox_, save_{"Save"}, mutate_{"Mutate"}, init_{"Init"};
     std::unique_ptr<ParamKnob> master_;
+    std::unique_ptr<mutatorx::MutatorLight> light_;
     juce::Label cpu_;
     std::unique_ptr<juce::AlertWindow> saveDialog_;
     uint32_t mutateSeed_ = 1;

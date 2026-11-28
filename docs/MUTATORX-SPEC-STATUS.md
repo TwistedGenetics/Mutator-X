@@ -210,7 +210,7 @@ Stability 0.3, Bass Lock 1-2. Measured on the first 40 harmonics, one spectrum p
 The morph cycles through the same timbres every bar and drags the bass with it; the organism never repeats, moves
 the upper spectrum further than the morph, and leaves the low end untouched. Picture: `docs/demo/morph_vs_genetic.png`.
 
-## 7. Known limitations (0.1.0)
+## 7. Known limitations (0.2.0)
 
 - Untested on MPC hardware and in macOS hosts (built and tested on Linux: core, tests, VST3, the MPC native plugin
   and host simulator). The ARM MPC binaries are built by CI (needs zig).
@@ -221,8 +221,13 @@ the upper spectrum further than the morph, and leaves the low end untouched. Pic
 - A Print to Wavetable of a genetic patch restarts the organism at generation 0 in the print engine.
 - Genetic presets and Parent B "Other Osc" depend on the other oscillator's table: load order is asynchronous, so a
   Frozen recall is exact, an Original recall re-breeds once both tables have loaded.
-- The MPC shows the most-used genetic controls (Seed, Split, Max Gens, Recall, Back and Auto Capture are reachable as
-  plugin parameters but not on a page) because the MPC allows 32 pages.
+- The MPC shows the most-used genetic controls (Freeze, Seed, Split, Max Gens, Recall, Back, Auto Capture, Chance and
+  some Splice / Replay settings are reachable as plugin parameters but not on a page) because the MPC allows 32 pages.
+- Replay keeps the mutators' states, not the modulation (MUTATOR's mod frames), and the recording is not saved with
+  the preset (a genetic state is 4 KB per change, up to 256 changes). Replay timing follows the service rate (~30 Hz
+  live, every block offline).
+- Splice reads the table through a moving phase, so hard slice edges (Smooth 0) and x2 slices add some aliasing by
+  design (x2 reads one mip level duller).
 
 ## 8. Roadmap (the specification's phases)
 
@@ -230,11 +235,11 @@ the upper spectrum further than the morph, and leaves the low end untouched. Pic
 |---|---|---|
 | 1 | Repository inspection, integration points, baseline | Done (this file, MERGE.md, benchmark above) |
 | 2 | DNA, structures, reconstruction, crossover, basic mutation, fundamental protection, seeds | Done |
-| 3 | Generational mutation, stability, smooth transitions, ancestral attraction, clocks, DNA save / recall | Done (Perf-step clock: backlog) |
+| 3 | Generational mutation, stability, smooth transitions, ancestral attraction, clocks, DNA save / recall | Done (0.2.0: 10 clocks, Every, Chance, Mutations intensity, wild moves) |
 | 4 | Ecosystem, energy transfer, predator, infection, regeneration, immune | Next |
 | 5 | Fractal, cellular automata, gravity, collision, probabilistic | Planned |
 | 6 | Multidimensional terrain | Planned |
-| 7 | Temporal memory, formant mutation, audio parasite, fossils | Planned |
+| 7 | Temporal memory, formant mutation, audio parasite, fossils | Formant mutation done (0.2.0); Replay is a first temporal memory; rest planned |
 | 8 | Breeding laboratory, evolution recorder (full), export | Recorder core done |
 | 9 | UI: engine pages, family tree, 3D views | Core page done |
 | 10 | Optimisation, 150 presets, documentation, releases | 9 Genetic presets |

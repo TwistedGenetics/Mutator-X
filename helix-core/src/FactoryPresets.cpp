@@ -143,6 +143,14 @@ struct B
             .set(P_GA_SPLIT + o, (float)split).set(P_GA_SEED + o, (float)seed);
         return clock == gen::CK_TEMPO ? set(P_GA_DIV + o, rateOrDiv) : set(P_GA_RATE + o, rateOrDiv);
     }
+    // MUTATOR X 0.2.0 splice mutator: target osc, slices (index into 2/4/8/16/32), style, chop, edge smoothing,
+    // return, clock (rate in Hz for Free / Random, a division for Tempo), seed
+    B& splice(int target, int slicesIdx, int style, float chop, float smooth, float ret, int clock, float rateOrDiv, int seed = 1)
+    {
+        set(P_SP_ON, 1).set(P_SP_TARGET, (float)target).set(P_SP_SLICES, (float)slicesIdx).set(P_SP_STYLE, (float)style)
+            .set(P_SP_CHOP, chop).set(P_SP_SMOOTH, smooth).set(P_SP_RETURN, ret).set(P_SP_CLOCK, (float)clock).set(P_SP_SEED, (float)seed);
+        return clock == gen::CK_TEMPO ? set(P_SP_DIV, rateOrDiv) : set(P_SP_RATE, rateOrDiv);
+    }
 };
 
 // Divisions (choices::syncDiv)
@@ -216,13 +224,13 @@ void buildGenetic(std::vector<Preset>& v)
       b.table(0, BuiltinTable::HarmonicSweep).set(P_A_POS, 0.5f).unison(0, 7, 0.25f, 0.8f, 1.0f)
        .table(1, BuiltinTable::BasicShapes).set(P_B_ON, 1).set(P_B_POS, kSaw).set(P_B_OCT, 1).set(P_B_LEVEL, 0.4f).unison(1, 5, 0.2f, 0.8f, 1.0f)
        .genetic(0, PB_VOWEL_O, XO_BLEND, 0.5f, CK_FREE, 0.3f, 0.5f, MU_MIXED, 0.4f, LK_OFF, 2500.0f)
-       .genetic(1, PB_NONE, XO_BLEND, 0.0f, CK_FREE, 0.4f, 0.5f, MU_PHASE, 0.3f, LK_FUND, 2000.0f, 8, 7)
+       .genetic(1, PB_NONE, XO_BLEND, 0.0f, CK_FREE, 0.4f, 0.5f, MU_FORMANT, 0.3f, LK_FUND, 2000.0f, 8, 7)
        .filter(1, FilterType::LP12, 3500.0f, 0.15f).env(1, 1500.0f, 1500.0f, 0.85f, 3000.0f).reverb(1, 0.4f, 0.75f).chorus(1, 0.3f);
       add(b, -6.0f); }
     { B b("Spectral Ghosts", "Genetic", "Phases from the table's last frame bleed into the first; each generation leaves "
           "a ghost of the last through 1.5 s crossfades, echoed and reverbed.");
       b.table(0, BuiltinTable::Vowels).set(P_A_POS, 0.1f).unison(0, 4, 0.15f, 0.8f, 0.8f)
-       .genetic(0, PB_TABLE_END, XO_PHASE, 0.8f, CK_FREE, 0.5f, 0.4f, MU_PHASE, 0.3f, LK_FUND, 1500.0f)
+       .genetic(0, PB_TABLE_END, XO_PHASE, 0.8f, CK_FREE, 0.5f, 0.4f, MU_FORMANT, 0.3f, LK_FUND, 1500.0f)
        .filter(1, FilterType::LP12, 2600.0f, 0.2f).env(1, 800.0f, 1200.0f, 0.8f, 2500.0f)
        .delay(D1_4D, 0.5f, 0.3f).reverb(1, 0.5f, 0.8f);
       add(b, -5.0f); }
@@ -239,6 +247,43 @@ void buildGenetic(std::vector<Preset>& v)
        .filter(1, FilterType::LP12, 5000.0f, 0.3f).env(1, 0.5f, 180.0f, 0.0f, 120.0f)
        .env(2, 0.5f, 60.0f, 0.0f, 60.0f, -0.6f).mod(E2, -DST_PITCH, 0.15f).reverb(0, 0.2f, 0.4f);
       add(b, -6.0f); }
+}
+
+// MUTATOR X 0.2.0: the splice mutator (category "Splice"), from the MUTATOR v1 update's preset ideas.
+void buildSplice(std::vector<Preset>& v)
+{
+    using namespace splice;
+    auto add = [&](B& b, float master) { b.p.params[P_MASTER] = master; v.push_back(b.p); };
+    { B b = reeseCore("Chopped Reese", "Reese whose osc A cycle is cut into 8 slices that shuffle and reverse every 1/8: "
+                                       "the detuned growl turns into a chopped, talking roll. Bass lock holds the sub.");
+      b.p.category = "Splice";
+      b.splice(0, 2, ST_MIXED, 0.35f, 0.35f, 0.35f, gen::CK_TEMPO, (float)D1_8).dist(0, 0.3f, 0.5f);
+      add(b, -6.0f); }
+    { B b("Amen Slice Bass", "Splice", "A square-saw bass sliced into 16 that stutters and gates on the 1/16s, two slices "
+          "at a time, like a break chopped across one cycle. Every 2nd tick only, so the pattern breathes.");
+      b.set(P_A_POS, 0.8f).unison(0, 2, 0.08f, 0.8f, 0.2f).subOsc(0, 0.6f)
+       .splice(0, 3, ST_STUTTER, 0.25f, 0.15f, 0.4f, gen::CK_TEMPO, (float)D1_16, 3).set(P_SP_EVERY, 1.0f)
+       .filter(1, FilterType::LP24, 1400.0f, 0.25f, 0.3f, 0.4f).mono(10.0f).env(1, 1.0f, 250.0f, 0.9f, 90.0f).dist(1, 0.35f, 0.4f);
+      add(b, -7.0f); }
+    { B b("Reverse Hoover", "Splice", "Hoover table played through 4 slices that flip backwards on every new note: the "
+          "rave hoover inside out. Glide between keys for the bends.");
+      b.table(0, BuiltinTable::Hoover).set(P_A_POS, 0.35f).unison(0, 5, 0.22f, 0.8f, 0.6f)
+       .splice(0, 1, ST_REVERSE, 0.5f, 0.4f, 0.2f, gen::CK_NOTE, 0.0f, 2)
+       .filter(1, FilterType::LP12, 4500.0f, 0.2f).mono(60.0f).env(1, 4.0f, 400.0f, 0.9f, 300.0f).reverb(1, 0.25f, 0.5f);
+      add(b, -8.0f); }
+    { B b("Gated Organ Stab", "Splice", "Organ-ish square slices dropping out at random about four times a second, chance "
+          "60%: a gated, stuttering stab. Play chords.");
+      b.set(P_A_POS, kSquare).table(1, BuiltinTable::BasicShapes).set(P_B_ON, 1).set(P_B_POS, kSine).set(P_B_OCT, 1).set(P_B_LEVEL, 0.5f)
+       .splice(0, 2, ST_GATE, 0.4f, 0.25f, 0.5f, gen::CK_RANDOM, 4.0f, 5).set(P_SP_CHANCE, 0.6f)
+       .filter(1, FilterType::LP12, 3000.0f, 0.2f).env(1, 1.0f, 350.0f, 0.4f, 250.0f).chord(CH_MIN7).reverb(1, 0.3f, 0.55f);
+      add(b, -13.0f); }
+    { B b("Spliced DNA", "Splice", "Both mutators at once: a genetic saw bred with a vowel drifts on the beat while its "
+          "cycle is sliced in 8 and mixed in at 70%. Mutations: Mid, so now and then a wild move.");
+      b.set(P_A_POS, kSaw).unison(0, 3, 0.14f, 0.8f, 0.4f).subOsc(0, 0.5f)
+       .genetic(0, gen::PB_VOWEL_A, gen::XO_BLEND, 0.5f, gen::CK_TEMPO, (float)D1_4, 0.4f, gen::MU_MIXED, 0.4f, 2, 120.0f)
+       .splice(0, 2, ST_MIXED, 0.3f, 0.3f, 0.4f, gen::CK_TEMPO, (float)D1_8, 7).set(P_SP_MIX, 0.7f).set(P_MUT_INT, 1.0f)
+       .filter(1, FilterType::LP24, 1800.0f, 0.25f, 0.2f, 0.3f).mono(25.0f).env(1, 2.0f, 300.0f, 1.0f, 150.0f);
+      add(b, -7.0f); }
 }
 
 // 0.4.6 jungle / drum & bass pack: 10 reese, 6 sub, 6 hoover / stab, 4 pads, 4 FX. Uses the newer engine parts
@@ -500,6 +545,7 @@ std::vector<Preset> build()
                                    -8.0f, 1.5f, -4.5f, -5.5f, -1.5f, -4.0f, -1.0f, -8.0f, -5.5f, 5.5f, -0.5f, -5.0f};
     for (size_t i = 0; i < v.size() && i < sizeof master / sizeof master[0]; ++i) v[i].params[P_MASTER] = master[i];
     buildGenetic(v);
+    buildSplice(v);
     return v;
 }
 

@@ -152,6 +152,18 @@ void Engine::geneticClock(int n)
 {
     const float sr = (float)sampleRate_;
     const float dt = (float)n / sr;
+    {
+        // LFO 1 cycle and Performer 1 step / loop events for the mutator clocks
+        const float ph = ctx_.lfoFreePhase[0];
+        evLfo_ = ph < lastLfoPh_;
+        lastLfoPh_ = ph;
+        const long long pn = (long long)std::floor(performerSteps(ctx_.p, 0, ownBeats_));
+        evPerfStep_ = lastPerfN_ >= 0 && pn != lastPerfN_;
+        const int step = performerStepAt(ctx_.p, 0, pn);
+        evPerfLoop_ = evPerfStep_ && step <= lastPerfStep_;
+        lastPerfStep_ = step;
+        lastPerfN_ = pn;
+    }
     for (int s = 0; s < kNumTableSlots; ++s)
     {
         const float* p = ctx_.p;
@@ -176,24 +188,47 @@ void Engine::geneticClock(int n)
         }
         ctx_.genActivity[s] = on ? genAct_[s] : 0.0f;
         ctx_.genDrift[s] = on ? genDriftNow_[s].load(std::memory_order_relaxed) : 0.0f;
-        // evolution clock
-        if (!on || p[gp(s, P_GA_FREEZE)] >= 0.5f) { genLastDiv_[s] = -1; continue; }
-        const int clock = (int)p[gp(s, P_GA_CLOCK)];
-        if (clock == gen::CK_FREE)
-        {
-            genFreeAcc_[s] += (double)p[gp(s, P_GA_RATE)] * (double)dt;
-            int k = 0;
-            while (genFreeAcc_[s] >= 1.0 && k < 4) { genFreeAcc_[s] -= 1.0; genTicks_[s].fetch_add(1, std::memory_order_relaxed); ++k; }
-            if (genFreeAcc_[s] > 4.0) genFreeAcc_[s] = 0.0;
-        }
-        else if (clock == gen::CK_TEMPO)
-        {
-            const double div = syncDivBeats((int)p[gp(s, P_GA_DIV)]);
-            const long long k = div > 0.0 ? (long long)std::floor(ownBeats_ / div) : 0;
-            if (genLastDiv_[s] >= 0 && k != genLastDiv_[s]) genTicks_[s].fetch_add(1, std::memory_order_relaxed);
-            genLastDiv_[s] = k;
-        }
+        // evolution clock (Every / Chance: MUTATOR X 0.2.0)
+        if (!on || p[gp(s, P_GA_FREEZE)] >= 0.5f) { mclk_[s].lastDiv = -1; continue; }
+        const int every = (int)p[s == 0 ? P_GA_EVERY : P_GB_EVERY];
+        const float chance = p[s == 0 ? P_GA_CHANCE : P_GB_CHANCE];
+        const int t = mutClockTicks(s, (int)p[gp(s, P_GA_CLOCK)], p[gp(s, P_GA_RATE)], (int)p[gp(s, P_GA_DIV)], every, chance, dt);
+        if (t > 0) genTicks_[s].fetch_add((uint32_t)t, std::memory_order_relaxed);
     }
+
+    // ---- splice: its clock, and the pattern hand-over with a glide from the previous pattern ----
+    const float* p = ctx_.p;
+    if (p[P_SP_ON] >= 0.5f && p[P_SP_FREEZE] < 0.5f)
+    {
+        const int t = mutClockTicks(2, (int)p[P_SP_CLOCK], p[P_SP_RATE], (int)p[P_SP_DIV], (int)p[P_SP_EVERY], p[P_SP_CHANCE], dt);
+        if (t > 0) spTicks_.fetch_add((uint32_t)t, std::memory_order_relaxed);
+    }
+    else mclk_[2].lastDiv = -1;
+    if (spMiddle_.load(std::memory_order_acquire) & 4)
+    {
+        const int old = spMiddle_.exchange(spFront_, std::memory_order_acq_rel);
+        spFront_ = old & 3;
+        if (spHave_)
+        {
+            spPrev_ = spCur_;   // (mid-glide the new glide starts from the newer pattern, as on the module)
+            spXf_ = 0.0f;
+        }
+        else { spPrev_ = spBuf_[spFront_]; spXf_ = 1.0f; }
+        spCur_ = spBuf_[spFront_];
+        spHave_ = true;
+    }
+    const bool spOn = p[P_SP_ON] >= 0.5f && spHave_;
+    ctx_.spTarget = spOn ? (int)p[P_SP_TARGET] : -1;
+    ctx_.spCur = &spCur_;
+    ctx_.spPrev = &spPrev_;
+    ctx_.spXf0 = spXf_;
+    if (spXf_ < 1.0f) spXf_ = std::min(1.0f, spXf_ + (float)n / (std::max(1.0f, p[P_SP_GLIDE]) * 0.001f * sr));
+    ctx_.spXf1 = spXf_;
+    if (!spOn) spHave_ = spHave_ && p[P_SP_ON] >= 0.5f;
+
+    // ---- clock events are consumed once per block ----
+    evNoteOn_ = evNoteOff_ = evNewNote_ = 0;
+    samplesDone_.fetch_add((uint64_t)n, std::memory_order_relaxed);
 }
 
 // ------------------------------------------------------------------------------------------------- service
@@ -302,10 +337,12 @@ void Engine::serviceGenetics()
 
         // ---- commands and evolution ----
         gen::MutateOptions mo;
-        mo.depth = live(gp(s, P_GA_EVOLVE));
+        const gen::Intensity mi = gen::intensity(params_.getInt(P_MUT_INT));
+        mo.depth = live(gp(s, P_GA_EVOLVE)) * mi.d;
         mo.type = params_.getInt(gp(s, P_GA_TYPE));
-        mo.stability = live(gp(s, P_GA_STAB));
-        mo.lock = gen::lockHarmonics(params_.getInt(gp(s, P_GA_LOCK)));
+        mo.stability = live(gp(s, P_GA_STAB)) * mi.s;
+        mo.lock = std::min(gen::lockHarmonics(params_.getInt(gp(s, P_GA_LOCK))), mi.l);
+        mo.wild = mi.w;
         const bool autoCap = params_.getBool(gp(s, P_GA_AUTOCAP));
         auto capture = [&]() {
             if ((int)(g.capture.size() / gen::kCycle) >= gen::kMaxCapture) return;
@@ -317,14 +354,19 @@ void Engine::serviceGenetics()
         const int cmd = genCmd_[s].exchange(0, std::memory_order_acq_rel);
         if (cmd & GC_RESET) { g.org.reset(); g.dirty = true; }
         if (cmd & GC_BACK) { if (g.org.back()) g.dirty = true; }
-        if (cmd & GC_STEP) { g.org.step(mo); g.dirty = true; if (autoCap) capture(); }
+        if (cmd & GC_STEP) { g.org.step(mo); g.dirty = true; mutatorStepped(s); if (autoCap) capture(); }
         if (cmd & GC_CLEAR_CAPTURE) g.capture.clear();
         if (cmd & GC_CAPTURE) capture();
 
         const uint32_t ticks = genTicks_[s].load(std::memory_order_relaxed);
         const bool frozen = params_.getBool(gp(s, P_GA_FREEZE));
         const int maxGen = params_.getInt(gp(s, P_GA_MAXGEN));
-        if (ticks != g.ticksSeen)
+        if (ticks != g.ticksSeen && replayOwns(s))
+        {
+            g.ticksSeen = ticks;
+            if (params_.getInt(P_RP_TIMING) == 1 && gateHeldA_.load(std::memory_order_relaxed) > 0) replayAdvance(s);
+        }
+        else if (ticks != g.ticksSeen)
         {
             if (frozen || (maxGen > 0 && g.org.generation() >= maxGen)) g.ticksSeen = ticks;
             else if (!g.dirty && genSettled_[s].load(std::memory_order_acquire))
@@ -332,6 +374,7 @@ void Engine::serviceGenetics()
                 g.org.step(mo);
                 g.ticksSeen = ticks;   // ticks that came in during the crossfade merge into this generation
                 g.dirty = true;
+                mutatorStepped(s);
                 if (autoCap) capture();
             }
         }

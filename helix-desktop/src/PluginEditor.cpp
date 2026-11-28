@@ -682,6 +682,7 @@ private:
 // --------------------------------------------------------------------------------------------- MUTATOR tab
 
 #include "MutatorPage.h"
+#include "SplicePage.h"
 
 // --------------------------------------------------------------------------------------------- FX tab
 
@@ -1398,13 +1399,14 @@ HelixEditor::HelixEditor(HelixProcessor& p) : AudioProcessorEditor(&p), proc_(p)
     buildHeader();
     tabs_.push_back(std::make_unique<OscTab>(proc_));
     tabs_.push_back(std::make_unique<MutatorTab>(proc_));
+    tabs_.push_back(std::make_unique<SpliceTab>(proc_));
     tabs_.push_back(std::make_unique<FxTab>(proc_));
     tabs_.push_back(std::make_unique<MatrixTab>(proc_));
     tabs_.push_back(std::make_unique<MixTab>(proc_));
     tabs_.push_back(std::make_unique<PerfTab>(proc_));
     tabs_.push_back(std::make_unique<GlobalTab>(proc_, *this));
-    const char* names[] = {"OSC", "MUTATOR", "FX", "MATRIX", "MIX / OTT", "PERFORMER", "GLOBAL"};
-    for (int i = 0; i < 7; ++i)
+    const char* names[] = {"OSC", "MUTATOR", "SPLICE", "FX", "MATRIX", "MIX / OTT", "PERFORMER", "GLOBAL"};
+    for (int i = 0; i < 8; ++i)
     {
         auto* b = tabButtons_.add(new juce::TextButton(names[i]));
         b->onClick = [this, i] { showTab(i); };
@@ -1421,7 +1423,7 @@ HelixEditor::HelixEditor(HelixProcessor& p) : AudioProcessorEditor(&p), proc_(p)
     // (screenshots and UI checks).
     if (const char* prog = std::getenv("MUTATORX_START_PROGRAM")) proc_.setCurrentProgram(std::atoi(prog));
     const char* start = std::getenv("MUTATORX_START_PAGE");
-    showTab(start ? juce::jlimit(0, 6, std::atoi(start)) : 0);
+    showTab(start ? juce::jlimit(0, 7, std::atoi(start)) : 0);
     startTimerHz(30);
 }
 
@@ -1430,6 +1432,7 @@ HelixEditor::~HelixEditor()
     stopTimer();
     tabs_.clear();
     master_.reset();
+    light_.reset();
     setLookAndFeel(nullptr);
 }
 
@@ -1449,6 +1452,8 @@ void HelixEditor::buildHeader()
         if (m.name.find(" *") == std::string::npos) m.name += " *";
         proc_.loadPreset(m);
     };
+    light_ = std::make_unique<::mutatorx::MutatorLight>(proc_);
+    content_.addAndMakeVisible(*light_);
     master_ = std::make_unique<ParamKnob>(proc_, P_MASTER, "Master", ParamKnob::Size::Small);
     content_.addAndMakeVisible(*master_);
     cpu_.setJustificationType(juce::Justification::centredRight);
@@ -1503,16 +1508,10 @@ void HelixEditor::paint(juce::Graphics& g)
     g.setColour(t.text);
     g.setFont(ui::font(10.5f, true));
     g.drawText("TWISTED GENETICS", 40, 5, 170, 12, juce::Justification::centredLeft);
-    {
-        juce::GlyphArrangement word;
-        word.addLineOfText(ui::font(25.0f, true), "MUTATOR X", 40.0f, 38.0f);
-        juce::Path wp;
-        word.createPath(wp);
-        const auto wb = wp.getBounds();
-        juce::DropShadow(t.accent.withAlpha(0.5f), 9, {0, 0}).drawForPath(g, wp);
-        g.setGradientFill(juce::ColourGradient(t.accent, wb.getX(), 0.0f, t.accent2, wb.getRight(), 0.0f, false));
-        g.fillPath(wp);
-    }
+    // the backlit MUTATOR word is its own component (MutatorLight); the X is printed in white beside it
+    g.setColour(t.text);
+    g.setFont(ui::font(26.0f, true));
+    g.drawText("X", 246, 16, 30, 28, juce::Justification::centredLeft);
 }
 
 void HelixEditor::resized()
@@ -1521,6 +1520,7 @@ void HelixEditor::resized()
     content_.setTransform(juce::AffineTransform::scale(s));
     content_.setBounds(0, 0, kW, kH);
     if (constructed_) proc_.settings().setValue("scale", (double)s);
+    light_->setBounds(36, 15, 208, 30);
     prev_.setBounds(330, 9, 28, 28);
     presetBox_.setBounds(362, 9, 300, 28);
     next_.setBounds(666, 9, 28, 28);

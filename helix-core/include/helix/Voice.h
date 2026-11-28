@@ -48,6 +48,10 @@ public:
     int note() const { return stealing_ ? pending_.note : note_; }
     uint32_t age() const { return stealing_ ? pending_.age : age_; }
     float level() const { return amp_.value(); }
+    // last block's Env 1 / LFO 1 / Performer 1 (the MUTATOR X panel light follows them)
+    float lastEnv() const { return lastEnv_; }
+    float lastLfo1() const { return lastLfo1_; }
+    float lastPerf1() const { return lastPerf1_; }
     float pitch() const { return pitch_; }
 
     // Render n <= kCtrlBlock samples, adding into l / r.
@@ -90,6 +94,7 @@ private:
 
     // Modulation results
     float vp_[kNumParams];
+    float lastEnv_ = 0.0f, lastLfo1_ = 0.0f, lastPerf1_ = 0.0f;
     float pitchMod_ = 0.0f, pitchModA_ = 0.0f, pitchModB_ = 0.0f, ampMod_ = 0.0f, panMod_ = 0.0f;
     float lfoRateOffset_[kNumLfos] = {};
     ModOffset offsets_[kMaxModOffsets];

@@ -78,6 +78,7 @@ private:
     TableLibrary library_{engine_};
     std::atomic<float> extra_[kMpcNumParams - kMpcReserveEnd];
     int lastGenShown_[2] = {-2, -2};   // MUTATOR X: genetic readout redraws
+    int lastSpShown_ = -2, lastRpShown_ = -2;   // 0.2.0 splice / replay readouts
 
     mutable std::mutex presetsMutex_;
     std::vector<Preset> presets_;                 // factory first, then Content/Presets

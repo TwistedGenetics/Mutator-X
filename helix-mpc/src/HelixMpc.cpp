@@ -40,7 +40,7 @@ public:
         i.name = "MUTATOR X";
         i.vendor = "Twisted Genetics";
         i.uniqueId = MPC_FOURCC('T', 'g', 'M', 'x');   // == "uid" in plugin.json
-        i.version = 100;    // MUTATOR X 0.1.0
+        i.version = 200;    // MUTATOR X 0.2.0
         i.isInstrument = true;
         i.numInputs = 0;
         i.numOutputs = 2;

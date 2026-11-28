@@ -24,6 +24,8 @@ Engine::Engine()
         genStepDist_[s].store(0.0f); genDriftNow_[s].store(0.0f);
     }
     for (int i = 0; i < kNumParams; ++i) live_[i].store(params_.getNormalised(i), std::memory_order_relaxed);
+    for (auto& m : mon_) m.store(0.0f, std::memory_order_relaxed);
+    mon_[7].store(120.0f, std::memory_order_relaxed);
     for (auto& v : voiceLoad_) v.store(0.0f, std::memory_order_relaxed);
     ctx_.lfoShapes = &lfoShapes_;
     prepare(44100.0, 512);
@@ -81,7 +83,9 @@ void Engine::collectGarbage()
 {
     std::lock_guard<std::recursive_mutex> lk(nrt_);
     retireLocked();
+    serviceReplay();     // first, so a replayed state is handed over in this same pass
     serviceGenetics();
+    serviceSplice();
     retireLocked();
 }
 
@@ -209,13 +213,6 @@ Voice* Engine::findVoiceFor(int note)
 
 void Engine::noteOn(int note, int vel)
 {
-    // genetic oscillator: one generation per note (Evo Clock = Note On)
-    for (int s = 0; s < kNumTableSlots; ++s)
-    {
-        const int b = P_GA_ON + s * (P_GB_ON - P_GA_ON);
-        if (ctx_.p[b] >= 0.5f && (int)ctx_.p[P_GA_CLOCK - P_GA_ON + b] == gen::CK_NOTE && ctx_.p[P_GA_FREEZE - P_GA_ON + b] < 0.5f)
-            genTicks_[s].fetch_add(1, std::memory_order_relaxed);
-    }
     const int mode = (int)ctx_.p[P_POLY_MODE];   // 0 poly, 1 mono, 2 legato
     const bool glideAlways = (int)ctx_.p[P_GLIDE_MODE] == 0;
     if (mode == 0)
@@ -281,6 +278,9 @@ void Engine::allNotesOff(bool hard)
 {
     for (Voice& v : voices_) { if (hard) v.kill(); else v.release(); }
     noteStackSize_ = 0;
+    for (bool& k : keyDown_) k = false;
+    keysDown_ = 0;
+    gateHeldA_.store(0, std::memory_order_relaxed);
 }
 
 // Chord memory: every played note also plays the chord's extra notes (poly mode only). The chord a note started
@@ -289,6 +289,16 @@ void Engine::chordOn(int note, int vel)
 {
     const int c = (int)ctx_.p[P_POLY_MODE] == 0 ? (int)params_.get(P_CHORD) : 0;
     chordUsed_[note & 127] = (uint8_t)c;
+    // mutator clocks (Note On / New Note), counted per block; Replay sees the key presses
+    if (!keyDown_[note & 127])
+    {
+        keyDown_[note & 127] = true;
+        ++evNoteOn_;
+        if (keysDown_ > 0) ++evNewNote_;
+        ++keysDown_;
+        gateHeldA_.store(keysDown_, std::memory_order_relaxed);
+        noteOnSerial_.fetch_add(1, std::memory_order_relaxed);
+    }
     noteOn(note, vel);
     int iv[6];
     const int k = choices::chordIntervals(c, iv);
@@ -300,6 +310,13 @@ void Engine::chordOff(int note)
 {
     const int c = chordUsed_[note & 127];
     chordUsed_[note & 127] = 0;
+    if (keyDown_[note & 127])
+    {
+        keyDown_[note & 127] = false;
+        keysDown_ = std::max(0, keysDown_ - 1);
+        if (keysDown_ == 0) ++evNoteOff_;     // Note Off clock: the last key let go
+        gateHeldA_.store(keysDown_, std::memory_order_relaxed);
+    }
     noteOff(note);
     int iv[6];
     const int k = choices::chordIntervals(c, iv);
@@ -443,13 +460,31 @@ void Engine::runFx(float* l, float* r, int n)
                    std::memory_order_relaxed);
 }
 
+LightMonitor Engine::lightMonitor() const
+{
+    LightMonitor m;
+    m.env = mon_[0].load(std::memory_order_relaxed);
+    m.lfo = mon_[1].load(std::memory_order_relaxed);
+    m.perf = mon_[2].load(std::memory_order_relaxed);
+    m.level = mon_[3].load(std::memory_order_relaxed);
+    m.low = mon_[4].load(std::memory_order_relaxed);
+    m.high = mon_[5].load(std::memory_order_relaxed);
+    m.voice = mon_[6].load(std::memory_order_relaxed) > 0.5f;
+    m.bpm = mon_[7].load(std::memory_order_relaxed);
+    return m;
+}
+
 void Engine::publishLive()
 {
     const Voice* newest = nullptr;
     for (const Voice& v : voices_) if (v.active() && (!newest || v.age() > newest->age())) newest = &v;
     for (int i = 0; i < kNumParams; ++i)
         if (paramDef(i).modulatable) live_[i].store(params_.getNormalised(i), std::memory_order_relaxed);
+    mon_[6].store(newest ? 1.0f : 0.0f, std::memory_order_relaxed);
     if (!newest) return;
+    mon_[0].store(newest->lastEnv(), std::memory_order_relaxed);
+    mon_[1].store(newest->lastLfo1(), std::memory_order_relaxed);
+    mon_[2].store(newest->lastPerf1(), std::memory_order_relaxed);
     for (int k = 0; k < newest->numModOffsets(); ++k)
     {
         const auto& o = newest->modOffset(k);
@@ -513,6 +548,27 @@ void Engine::process(float* l, float* r, int n, const MidiMsg* events, int numEv
         if (std::fabs(l[i]) < 1e-20f) l[i] = 0.0f;
         if (std::fabs(r[i]) < 1e-20f) r[i] = 0.0f;
     }
+    // panel light monitor: output level, bass and treble (one-pole splits, RMS per block)
+    {
+        const float sr = (float)sampleRate_;
+        const float aLo = 1.0f - std::exp(-6.2831853f * 180.0f / sr), aHi = 1.0f - std::exp(-6.2831853f * 2500.0f / sr);
+        double sAll = 0, sLo = 0, sHi = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            const float x = 0.5f * (l[i] + r[i]);
+            monLp_ += (x - monLp_) * aLo;
+            monHpLp_ += (x - monHpLp_) * aHi;
+            const float hi = x - monHpLp_;
+            sAll += (double)x * x; sLo += (double)monLp_ * monLp_; sHi += (double)hi * hi;
+        }
+        if (std::fabs(monLp_) < 1e-20f) monLp_ = 0.0f;
+        if (std::fabs(monHpLp_) < 1e-20f) monHpLp_ = 0.0f;
+        const double inv = 1.0 / (double)std::max(1, n);
+        mon_[3].store((float)std::sqrt(sAll * inv), std::memory_order_relaxed);
+        mon_[4].store((float)std::sqrt(sLo * inv), std::memory_order_relaxed);
+        mon_[5].store((float)std::sqrt(sHi * inv), std::memory_order_relaxed);
+    }
+    mon_[7].store((float)ctx_.bpm, std::memory_order_relaxed);
     publishLive();
     updateGuard(std::chrono::duration<double>(Clock::now() - t0).count(), n);
 }

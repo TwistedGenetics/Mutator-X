@@ -9,6 +9,9 @@ the MUTATOR X specification ([MUTATORX-SPEC-STATUS.md](MUTATORX-SPEC-STATUS.md))
 | MUTATOR X file | Upstream |
 |---|---|
 | `helix-core/src/Genetics.cpp`, `include/helix/Genetics.h` | MUTATOR `genetics.js` (`genAnalyse`, `genCrossover`, `genMutate`, `genSanitise`, `GeneticOsc`) |
+| `helix-core/src/Splice.cpp`, `include/helix/Splice.h` | MUTATOR `splice.js` (`Splicer`) and `engine.js` `spliceFn` |
+| `helix-core/src/MutatorService.cpp` | MUTATOR `index.html` `mutClock`, `splTick`, the Replay functions (`rp*`, `mutStepped`) |
+| `helix-desktop/src/MutatorLight.h` | MUTATOR `index.html` `drawHelixLight`, `discoFeed`, `PALS`, the `.model.lit` CSS |
 | `helix-core/src/MutatorFx.cpp` | MUTATOR `fx.js` `MutMotion` cases 2, 3, 4, 8 |
 | `helix-core/src/Oscillator.cpp` warps Scrunch / Fold / Mutate | MUTATOR `engine.js` `warp()` case 6, `voice()` fold and mutate |
 | `helix-desktop/src/Theme.cpp` palettes, knobs, buttons | MUTATOR `index.html` `PALS`, `.cap`, `.pbtn`, screen colours `C` |
@@ -19,7 +22,7 @@ the MUTATOR X specification ([MUTATORX-SPEC-STATUS.md](MUTATORX-SPEC-STATUS.md))
 ## After a MUTATOR update
 
 1. **Get the new version.** Read the artifact "MUTATOR proof of concept" (its files: `engine.js`, `genetics.js`,
-   `fx.js`, `modsys.js`, `sdcard.js`, `index.html`) and note its version line (`MUTATOR v0.9: ...`, the `v=` query
+   `splice.js`, `fx.js`, `modsys.js`, `sdcard.js`, `index.html`; last synced: `docs/upstream/mutator-v0.9b/`) and note its version line (`MUTATOR v0.9: ...`, the `v=` query
    on the script tags) in [CHANGELOG.md](../CHANGELOG.md).
 2. **Diff by area** against the last synced version (keep a copy of each synced version's files in
    `docs/upstream/mutator-<version>/` so the next diff is mechanical):
@@ -35,14 +38,16 @@ the MUTATOR X specification ([MUTATORX-SPEC-STATUS.md](MUTATORX-SPEC-STATUS.md))
    - New parameters: always **append** to `ParamList.inc` (never insert: the MPC stores parameters by index), with a
      comment naming the MUTATOR X version.
    - Look changes (`index.html` CSS / colours): update `Theme.cpp`, `Displays.cpp` and `make_skin.py`'s palette.
-   - Modular-only additions (jacks, CV modes, LEDs, encoders, SD screens): leave out, list them in MERGE.md.
+   - Modular-only additions (jacks, CV modes, encoders, SD screens): leave out, list them in MERGE.md. Panel-light
+     changes (the MUTATOR word's sources / styles): port into `MutatorLight.h`.
+   - Commercial or third-party waveform banks (e.g. `massive.json`): don't import.
 3. **Rebuild and test**: `cmake --build build && ctest --test-dir build` (all suites), then
    `HELIX_WRITE_CHOICES=1 build/tests/test_choice_lists` if a choice list changed, `HELIX_UPDATE_GOLDEN=1
    build/tests/test_presets` only if a preset was meant to change (and check the 54 HELIX entries did not).
 4. **MPC**: `helix-mpc/tools/sync_core.sh` (new core files), `helix-mpc/build.sh` (or `build.py --target native
    --toolchain gcc` without zig) for `params.json`, then `python3 helix-mpc/tools/make_skin.py --params
    helix-mpc/build/params.json --preview /tmp/prev` and `audit_skin.py` (32 pages maximum).
-5. **Desktop**: build the plugin; `-DHELIX_DESKTOP_SNAPSHOT=ON` and `MutatorXSnapshot /tmp/snap 55` to look at
+5. **Desktop**: build the plugin; `-DHELIX_DESKTOP_SNAPSHOT=ON` and `MutatorXSnapshot /tmp/snap 67` (Spliced DNA) to look at
    every tab without a display.
 6. **Check against the specification**: update the status table in MUTATORX-SPEC-STATUS.md (what moved from
    Planned to Implemented), re-run the demonstration (`tools/genetic_demo_analyse.py`) if the genetic core changed.

@@ -211,7 +211,7 @@ int mutate(const Genome& cur, const Genome& anc, const MutateOptions& o, Rng& rn
 {
     n = cur;
     n.generation = cur.generation + 1;
-    const float depth = clamp01(o.depth);
+    const float depth = std::max(0.0f, std::min(3.0f, o.depth));   // > 1 only with Mutations = Mid / Crazy
     float* A = n.amp;
     float* P = n.ph;
     const int type = o.type == MU_MIXED ? 1 + rng.below(kNumMutations - 1) : std::max(1, std::min(o.type, kNumMutations - 1));
@@ -220,9 +220,9 @@ int mutate(const Genome& cur, const Genome& anc, const MutateOptions& o, Rng& rn
     std::vector<float> src;
     switch (type)
     {
-        case MU_DRIFT:   // every harmonic's level wanders a little (plus a faint new-harmonic floor)
+        case MU_DRIFT:   // every harmonic's level wanders, up to +-9 dB per generation at full depth (v0.2), and missing ones grow back
             for (int h = 1; h <= kHarmonics; ++h)
-                A[h] = std::max(0.0f, A[h] * (1.0f + depth * rng.range(-0.6f, 0.6f)) + depth * peak * 0.02f * rng.next() / (float)h);
+                A[h] = std::max(0.0f, A[h] * std::pow(2.0f, depth * rng.range(-1.5f, 1.5f)) + depth * peak * 0.04f * rng.next() / (float)h);
             break;
         case MU_SHIFT:   // a band of harmonics moves up or down by one
         {
@@ -234,7 +234,7 @@ int mutate(const Genome& cur, const Genome& anc, const MutateOptions& o, Rng& rn
             break;
         }
         case MU_THIN:    // some harmonics die
-            for (int h = 2; h <= kHarmonics; ++h) if (rng.next() < depth * 0.35f) A[h] *= rng.range(0.0f, 0.3f);
+            for (int h = 2; h <= kHarmonics; ++h) if (rng.next() < depth * 0.4f) A[h] *= rng.range(0.0f, 0.12f);
             break;
         case MU_CLONE:   // a strong harmonic copies itself to its octave, fifth-above and neighbours
         {
@@ -247,7 +247,7 @@ int mutate(const Genome& cur, const Genome& anc, const MutateOptions& o, Rng& rn
         case MU_ODDEVEN: // tip the balance between odd (hollow) and even (bright) harmonics
         {
             const float k = rng.next() < 0.5f ? -1.0f : 1.0f;
-            for (int h = 2; h <= kHarmonics; ++h) A[h] *= std::max(0.0f, 1.0f + k * ((h % 2) ? 1.0f : -1.0f) * depth * 0.5f);
+            for (int h = 2; h <= kHarmonics; ++h) A[h] *= std::pow(2.0f, k * ((h % 2) ? 1.0f : -1.0f) * depth * 1.5f);
             break;
         }
         case MU_STRETCH: // squeeze or spread the spectrum, redistributed onto harmonic bins so the pitch stays put
@@ -265,15 +265,23 @@ int mutate(const Genome& cur, const Genome& anc, const MutateOptions& o, Rng& rn
             }
             break;
         }
-        case MU_PHASE:   // phases scatter: same levels, a new shape and a moving, chorus-like tone
-            for (int h = 2; h <= kHarmonics; ++h) P[h] += depth * rng.range(-1.6f, 1.6f);
+        case MU_FORMANT: // (v0.2, replaces Phase) a resonant vowel-like peak appears or moves; phases shift a little with it
+        {
+            const float c = 2.0f + rng.range(0.0f, 22.0f), bw = 1.5f + rng.range(0.0f, 3.0f), g = depth * rng.range(1.5f, 4.0f);
+            for (int h = 2; h <= kHarmonics; ++h)
+            {
+                const float x = ((float)h - c) / bw;
+                A[h] *= 1.0f + g * std::exp(-x * x);
+                P[h] += depth * 0.3f * rng.range(-1.0f, 1.0f);
+            }
             break;
+        }
         case MU_CORRUPT: // a few harmonics spike, the rest drop to quantised steps
         {
             const int steps = std::max(2, (int)std::lround(10.0f - depth * 8.0f));
             for (int h = 2; h <= kHarmonics; ++h)
             {
-                if (rng.next() < depth * 0.12f) A[h] = peak * rng.range(0.1f, 0.6f) / std::sqrt((float)h);
+                if (rng.next() < depth * 0.2f) A[h] = peak * rng.range(0.2f, 0.8f) / std::sqrt((float)h);
                 A[h] = std::round(A[h] / peak * (float)steps) / (float)steps * peak;
             }
             break;
@@ -297,8 +305,39 @@ int mutate(const Genome& cur, const Genome& anc, const MutateOptions& o, Rng& rn
             break;
         }
     }
-    // Stability: pull every gene back towards the ancestor
-    const float st = clamp01(o.stability) * 0.5f;
+    // WILD moves (Mutations = Mid sometimes, Crazy often): big jumps you can't miss
+    if (o.wild > 0.0f && rng.next() < o.wild)
+    {
+        const int w = rng.below(5);
+        if (w == 0)        // octave leap: the odd harmonics fall away (it jumps up an octave), or come back
+        {
+            const bool up = A[1] > A[2] * 0.3f;
+            for (int h = 1; h <= kHarmonics; h += 2) A[h] *= up ? 0.05f : 8.0f;
+        }
+        else if (w == 1)   // hollow: every Nth harmonic removed (nasal, comb-like)
+        {
+            const int k = 2 + rng.below(4), off = rng.below(k);
+            for (int h = 2; h <= kHarmonics; ++h) if (h % k == off) A[h] *= 0.02f;
+        }
+        else if (w == 2)   // tilt: very bright or very dark
+        {
+            const float t = rng.next() < 0.5f ? -1.2f : 1.2f;
+            for (int h = 2; h <= kHarmonics; ++h) A[h] *= std::pow((float)h, t * 0.5f);
+        }
+        else if (w == 3)   // scream: one mid harmonic shoots up
+        {
+            const int h0 = 3 + rng.below(14);
+            A[h0] = peak * rng.range(1.0f, 2.5f);
+            if (h0 + 1 <= kHarmonics) A[h0 + 1] = peak * 0.6f;
+        }
+        else               // scramble: a band's levels are shuffled
+        {
+            const int lo = 2 + rng.below(6), hi = std::min(kHarmonics, lo + 6 + rng.below(18));
+            for (int h = hi; h > lo; --h) { const int j = lo + rng.below(h - lo + 1); std::swap(A[h], A[j]); P[h] += rng.range(-3.0f, 3.0f); }
+        }
+    }
+    // Stability: pull every gene back towards the ancestor (gentler since v0.2, so it can wander far enough to hear)
+    const float st = clamp01(o.stability) * 0.3f;
     for (int h = 1; h <= kHarmonics; ++h) { A[h] += (anc.amp[h] - A[h]) * st; P[h] += wrapPi(anc.ph[h] - P[h]) * st; }
     // Bass protection: locked harmonics are exactly the ancestor's
     const int lock = std::max(0, std::min(o.lock, kHarmonics));

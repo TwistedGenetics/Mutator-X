@@ -34,14 +34,18 @@ int main(int argc, char** argv)
         {
             for (int k = 0; k < 3; ++k) { p->processBlock(buf, midi); midi.clear(); }   // ~35 ms of audio
             if (proc) proc->timerCallback();                                             // genetic service etc.
-            if (auto* e = dynamic_cast<HelixEditor*>(ed.get())) e->timerCallback();      // displays
+            if (auto* e = dynamic_cast<HelixEditor*>(ed.get()))
+            {
+                e->timerCallback();                                                      // displays
+                if (e->light_) e->light_->timerCallback();                               // the backlit MUTATOR
+            }
             juce::Thread::sleep(33);
         }
     };
     run(1500);
     auto* he = dynamic_cast<HelixEditor*>(ed.get());
-    const char* names[] = {"osc", "mutator", "fx", "matrix", "mix", "performer", "global"};
-    for (int t = 0; t < 7; ++t)
+    const char* names[] = {"osc", "mutator", "splice", "fx", "matrix", "mix", "performer", "global"};
+    for (int t = 0; t < 8; ++t)
     {
         if (he) he->showTab(t);
         run(700);

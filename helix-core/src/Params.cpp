@@ -74,13 +74,22 @@ const std::vector<std::string> reverbType = {"Plate", "Hall"};
 const std::vector<std::string> quality = {"Eco", "Normal", "High"};
 const std::vector<std::string> onOff = {"Off", "On"};
 // MUTATOR X genetic oscillator (Genetics.h enums, append only)
-const std::vector<std::string> genCrossover = {"Blend", "Bands", "Odd/Even", "Alternate", "Random", "Envelope", "Phase", "Dominant"};
-const std::vector<std::string> genMutation = {"Mixed", "Drift", "Shift", "Thin", "Clone", "Odd/Even", "Stretch", "Phase",
+const std::vector<std::string> genCrossover = {"Blend", "Bands", "Odd/Even", "Alternate", "Random", "Envelope", "Phase", "Louder"};
+const std::vector<std::string> genMutation = {"Mixed", "Drift", "Shift", "Thin", "Clone", "Odd/Even", "Stretch", "Formant",
                                               "Corrupt", "Invert", "Cluster"};
 const std::vector<std::string> genParentB = {"None", "Other Osc", "Table End", "Saw", "Square", "Triangle", "Vowel A", "Vowel O", "Metal"};
-const std::vector<std::string> genClock = {"Free", "Tempo", "Note On", "Manual"};
+const std::vector<std::string> genClock = {"Free", "Tempo", "Note On", "Manual", "Note Off", "New Note", "LFO", "Perf Step", "Perf Loop", "Random"};
 const std::vector<std::string> genLock = {"Off", "Fund", "1-2", "1-3", "1-5", "1-8"};
 const std::vector<std::string> genRecall = {"Original", "Frozen"};
+const std::vector<std::string> genEvery = {"Each", "2", "3", "4", "6", "8", "12", "16", "24", "32"};
+const std::vector<std::string> mutIntensity = {"Normal", "Mid", "Crazy"};
+const std::vector<std::string> oscTarget = {"Osc A", "Osc B"};
+const std::vector<std::string> splSlices = {"2", "4", "8", "16", "32"};
+const std::vector<std::string> splStyle = {"Mixed", "Shuffle", "Reverse", "Stutter", "Gate", "Invert", "Speed"};
+const std::vector<std::string> rpTiming = {"As Played", "Clock Steps"};
+const std::vector<std::string> rpPlay = {"One Shot", "Loop", "Ping-Pong"};
+const std::vector<std::string> rpSync = {"Off", "1/16", "1/8", "1/4", "1/2", "1 Bar", "2 Bars", "4 Bars"};
+const std::vector<std::string> rpUntil = {"Key Up", "Press Again"};
 extern const std::vector<std::string> modDest;
 } // namespace choices
 

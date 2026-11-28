@@ -145,6 +145,10 @@ FOLDED = {"FX Slot %d" % i for i in range(1, 8)} | {"Distortion", "Dist Type", "
     "Mid Freq", "Mid Gain", "Mid Q", "High Freq", "High Gain"}
 # 0.5.2: the name editor's cursor / letter dials and Clear gave way to the NAME page keyboard
 FOLDED |= {"Name Cursor", "Name Letter", "Clear Name"}
+# MUTATOR X 0.2.0: SPLICE took a page (32 is the limit), so these organism settings live in the MPC's parameter list
+# (and on the desktop), not on a skin page: set-and-forget ones (seed, split, max generations, recall, auto capture)
+# and Freeze (Evo Clock = Manual does the same from the screen)
+FOLDED |= {x + " " + n for x in "AB" for n in ("Freeze", "Split", "Seed", "Max Gens", "Recall", "Auto Capture")}
 missing = []
 for pg in old["pages"]:
     for c in pg["controls"]:

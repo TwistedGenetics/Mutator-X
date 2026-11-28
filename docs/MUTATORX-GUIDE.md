@@ -80,3 +80,36 @@ Capture a whole lineage with **Auto** and **SAVE** it to get a new wavetable to 
   Lock) and VOICE (Growl Moves).
 - Seed, Split, Max Gens, Recall, Back and Auto Capture have no page (the MPC allows 32) but are plugin parameters:
   set them on the desktop and save the sound, or automate them.
+
+## Splice, Replay and Mutations (0.2.0)
+
+**SPLICE** (desktop: SPLICE tab; MPC: OSC key, SPLICE page). Cuts the target oscillator's single cycle into 2-32
+slices and changes the pattern a little on each tick of its own clock: slices swap places (Shuffle), play backwards
+(Reverse), repeat the one before (Stutter), drop out (Gate), flip upside down (Invert) or play at half / double speed
+(Speed); Mixed picks one each time. **Chop** = how many slices change per tick, **Return** = how fast changed slices
+drift back to straight, **Lock 1st** keeps the start of the cycle, **Smooth** softens the slice edges (Hard is
+clicky and rhythmic), **Mix** blends with the plain cycle, **Glide** fades each new pattern in. **Straight** goes back
+to the plain wave; the same **Seed** always gives the same sequence. It works on top of the genetic oscillator: slice a
+mutating organism (preset *Spliced DNA*).
+
+**Clocks** (Genetic and Splice): Free (Rate), Tempo (division), Note On, Manual (Step only), Note Off (the last key
+let go), New Note (a new key while one is held: legato lines), LFO (each LFO 1 cycle), Perf Step / Perf Loop
+(Performer 1), Random (Rate on average). **Every** = only each Nth event; **Chance** = each event breeds with that
+probability.
+
+**MUTATIONS** (one setting for every mutator): Normal = as set. Mid = bigger changes, less pull back, now and then a
+wild move (octave leap, hollow comb, tilt bright / dark, a screaming harmonic, a scrambled band). Crazy = big, fast,
+wild; Bass Lock is off.
+
+**REPLAY**: while you play, each note's mutations are remembered. **Lock** = replay the last note's on every key
+press (the same evolution every time: tame a happy accident); **Live** = back to live mutation. **Record** arms a
+take: the next note records until its key goes up (Record until: Key Up) or until Record is pressed again. Timing
+As Played (same times) or Clock Steps (one change per tick of each mutator's clock); Play One Shot / Loop /
+Ping-Pong; Sync sets the loop length in beats.
+
+## The lit MUTATOR (desktop)
+
+The MUTATOR word in the header is the module's backlit, frosted cut-out: 6 LEDs behind a diffuser. Click it to choose
+what it follows: Wave pos (Osc A's position), Envelope, Filter, LFO 1, Performer, Mutation (flashes on new
+generations and splice moves), **Disco** (listens to the sound: level, bass hits, treble shimmer), Clock (one sweep per
+beat), Fixed, Off; the style (Slide, Pulse, Whole word) and brightness. Colours follow the theme (GLOBAL > Theme).
