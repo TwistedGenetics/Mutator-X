@@ -113,3 +113,20 @@ The MUTATOR word in the header is the module's backlit, frosted cut-out: 6 LEDs 
 what it follows: Wave pos (Osc A's position), Envelope, Filter, LFO 1, Performer, Mutation (flashes on new
 generations and splice moves), **Disco** (listens to the sound: level, bass hits, treble shimmer), Clock (one sweep per
 beat), Fixed, Off; the style (Slide, Pulse, Whole word) and brightness. Colours follow the theme (GLOBAL > Theme).
+
+## Mitosis (0.3.0)
+
+**MITOSIS** (desktop: MITOSIS tab; MPC: MOD key, MITOSIS page) turns the target oscillator into a colony of up to 8
+cells: copies of it, each with its own pitch offset, place in the stereo field and level, standing in for its unison
+voices. On each tick of its clock the colony changes: **Divide** (one cell splits to 2, 4, 8, then merges back),
+**Drift** (every cell wanders), **Pulse** (one cell, then the whole colony), **Scatter** (the colony jumps to new
+places), or **Mixed**. **Spread** = how far cells drift in pitch (up to 2 semitones), **Width** = how far across the
+stereo field, **Merge** = how hard they are pulled back to one centred cell, **Octaves** = a cell may jump an octave,
+**Glide** = how slowly cells move to their new places. **One Cell** goes back to the start; the same **Seed** grows the
+same colony. The dish shows the cells: left / right is stereo, up / down is pitch, the white one is the first cell.
+
+## Disco Mode (desktop)
+
+Leave MUTATOR X silent for a few seconds and Osc A's screen turns into the word MUTATOR, animated, in the lit MUTATOR's
+colours. Click the MUTATOR word in the header > Disco Mode for the style (24 animations, Cycle through them all, or a
+Random one each time), how long to wait, the speed, or Show now. Click the screen or play a note to get the wave back.

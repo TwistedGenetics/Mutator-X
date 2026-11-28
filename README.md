@@ -32,6 +32,13 @@ on a clock), **Replay** (lock a note's mutations and play them back on every key
 with wild moves, ten evolution clocks with Every and Chance, an all-black casing, and the module's **backlit
 MUTATOR** word simulated in the plugin's header (click it: Disco, Wave pos, Envelope, Clock ...).
 
+**0.3.0** (MUTATOR v0.9c): **Mitosis**, a colony of up to 8 cells that divide, drift, pulse and scatter (each with
+its own pitch and stereo place), and **Disco Mode**, the word MUTATOR animated on Osc A's screen when it's quiet.
+
+| Desktop (MITOSIS tab) | MPC (MITOSIS) |
+|---|---|
+| ![MITOSIS tab](docs/img/mutatorx_mitosis.png) | ![MITOSIS on the MPC](docs/img/mpc_mitosis.png) |
+
 | Desktop (SPLICE tab) | MPC (SPLICE) |
 |---|---|
 | ![SPLICE tab](docs/img/mutatorx_splice.png) | ![SPLICE on the MPC](docs/img/mpc_splice.png) |

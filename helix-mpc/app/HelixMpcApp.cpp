@@ -134,6 +134,10 @@ static ParamDef extraDefs[kMpcNumParams - kMpcReserveEnd] = {
     {"mpc_rp_live", "Live", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
     {"mpc_rp_clear", "Clear Replay", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
     {"mpc_rp_info", "Replay", ParamKind::Linear, 0, 1, 0, "", nullptr, false},
+    {"mpc_mt_step", "Mitosis Step", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_mt_back", "Mitosis Back", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_mt_reset", "One Cell", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_mt_info", "Colony", ParamKind::Linear, 0, 1, 0, "", nullptr, false},
 };
 
 char nameKeyChar(int k)
@@ -425,12 +429,22 @@ bool HelixMpcApp::formatValue(int index, float plain, std::string& out) const
         case MP_GEN_STEP: case MP_GEN_BACK: case MP_GEN_RESET: case MP_GEN_CAPTURE: case MP_GEN_SAVE:
         case MP_GENB_STEP: case MP_GENB_BACK: case MP_GENB_RESET: case MP_GENB_CAPTURE: case MP_GENB_SAVE:
         case MP_SP_STEP: case MP_SP_BACK: case MP_SP_STRAIGHT: case MP_RP_RECORD: case MP_RP_LOCK: case MP_RP_LIVE: case MP_RP_CLEAR:
+        case MP_MT_STEP: case MP_MT_BACK: case MP_MT_RESET:
             out = plain >= 0.5f ? "..." : "Press"; return true;
         case MP_SP_INFO:
         {
             const SpliceInfo si = const_cast<Engine&>(engine_).spliceInfo();
             if (!si.active) { out = "Off"; return true; }
             std::snprintf(buf, sizeof buf, "Pat %d  %d/%d", si.generation, si.changed, si.slices);
+            out = buf;
+            return true;
+        }
+        case MP_MT_INFO:
+        {
+            const MitosisInfo mi = const_cast<Engine&>(engine_).mitosisInfo();
+            static const char* st[] = {"Mixed", "Divide", "Drift", "Pulse", "Scatter"};
+            if (!mi.active) { out = "Off"; return true; }
+            std::snprintf(buf, sizeof buf, "%d cell%s %s", mi.cells, mi.cells == 1 ? "" : "s", st[clamp(mi.lastStyle, 0, 4)]);
             out = buf;
             return true;
         }
@@ -1040,12 +1054,18 @@ void HelixMpcApp::tick()
     if (trigger(MP_RP_LOCK)) engine_.replayCommand(RC_LOCK);
     if (trigger(MP_RP_LIVE)) engine_.replayCommand(RC_OFF);
     if (trigger(MP_RP_CLEAR)) engine_.replayCommand(RC_CLEAR);
+    if (trigger(MP_MT_STEP)) engine_.mitosisCommand(MC_STEP);
+    if (trigger(MP_MT_BACK)) engine_.mitosisCommand(MC_BACK);
+    if (trigger(MP_MT_RESET)) engine_.mitosisCommand(MC_RESET);
     {
         const SpliceInfo si = engine_.spliceInfo();
         const int sk = si.active ? si.generation * 64 + si.changed : -1;
         const ReplayInfo ri = engine_.replayInfo();
         const int rk = (ri.on ? 1 : 0) + (ri.armed ? 2 : 0) + (ri.recording ? 4 : 0) + 8 * ri.events + 4096 * (int)(ri.length * 10.0f);
-        for (auto [p, k, last] : {std::tuple<int, int, int*>{MP_SP_INFO, sk, &lastSpShown_}, {MP_RP_INFO, rk, &lastRpShown_}})
+        const MitosisInfo mi = engine_.mitosisInfo();
+        const int mk = mi.active ? (mi.generation * 16 + mi.cells) * 8 + mi.lastStyle : -1;
+        for (auto [p, k, last] : {std::tuple<int, int, int*>{MP_SP_INFO, sk, &lastSpShown_}, {MP_RP_INFO, rk, &lastRpShown_},
+                                  {MP_MT_INFO, mk, &lastMtShown_}})
         {
             if (k == *last) continue;
             *last = k;

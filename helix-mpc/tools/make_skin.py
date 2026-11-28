@@ -967,8 +967,18 @@ def pages():
              [S("SLOT %d" % m, [K("M%d Source" % m, "Source", w=250), K("M%d Dest" % m, "Destination", w=330),
                                 K("M%d Amount" % m, "Amount", bi=True, w=220), K("M%d Aux" % m, "Aux", w=250)])
               for m in range(b * 4 + 1, b * 4 + 5)])
-    page(5, 4, "M CURVE", [S("CURVES\n%d-%d" % (r * 4 + 1, r * 4 + 4), [K("M%d Curve" % m, "Curve %d" % m, bi=True)
-                                                                    for m in range(r * 4 + 1, r * 4 + 5)]) for r in range(4)])
+    # (MUTATOR X 0.3.0: MITOSIS took the M CURVE page's place, the 32-page limit; the matrix curves are in the
+    # MPC's parameter list and on the desktop)
+    page(5, 4, "MITOSIS", [
+        S("MITOSIS", [SEG("Mitosis Target", "Target", ["Osc A", "Osc B"]), K("Cells", "Cells", w=170),
+                      K("Mitosis Style", "Style", w=220), K("Cell Spread", "Spread", w=200)], toggle="Mitosis"),
+        S("CELLS", [K("Cell Width", "Width", w=230), K("Merge", "Merge", w=230), K("Cell Glide", "Glide", w=230),
+                    TG("Octaves", "Octaves", 160)]),
+        S("MITOSIS\nCLOCK", [K("Mitosis Clock", "Clock", w=220), K("Mitosis Rate", "Rate", w=205),
+                             K("Mitosis Div", "Division", vis=("Mitosis Clock", 1, 10), w=190, hidden="Tempo clock only"),
+                             K("Mitosis Every", "Every", w=165), VAL("Colony", "Colony", 200)]),
+        S("MITOSIS\nDO", [TG("Mitosis Step", "Step", 140), TG("Mitosis Back", "Back", 140), TG("One Cell", "One Cell", 170),
+                          TG("Mitosis Freeze", "Freeze", 160)])])
 
     page(5, 5, "GENE B", gene("B"))
 

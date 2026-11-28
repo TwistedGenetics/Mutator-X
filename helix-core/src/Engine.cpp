@@ -26,6 +26,8 @@ Engine::Engine()
     for (int i = 0; i < kNumParams; ++i) live_[i].store(params_.getNormalised(i), std::memory_order_relaxed);
     for (auto& m : mon_) m.store(0.0f, std::memory_order_relaxed);
     mon_[7].store(120.0f, std::memory_order_relaxed);
+    for (auto& m : mtShown_) m.store(0.0f, std::memory_order_relaxed);
+    mtShown_[2 * mitosis::kMaxCells].store(1.0f, std::memory_order_relaxed);
     for (auto& v : voiceLoad_) v.store(0.0f, std::memory_order_relaxed);
     ctx_.lfoShapes = &lfoShapes_;
     prepare(44100.0, 512);
@@ -86,6 +88,7 @@ void Engine::collectGarbage()
     serviceReplay();     // first, so a replayed state is handed over in this same pass
     serviceGenetics();
     serviceSplice();
+    serviceMitosis();
     retireLocked();
 }
 

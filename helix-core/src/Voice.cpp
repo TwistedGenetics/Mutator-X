@@ -306,6 +306,7 @@ void Voice::renderOsc(const EngineContext& ctx, int s, const float* other, int n
         if ((int)p[P_MO_PM_TGT] & bit) { mod.pm = mo_buf_; mod.pmAmt = p[P_MO_PM_AMT]; }
         if (((int)p[P_MO_POS_TGT] & bit) && !genetic) { mod.posMod = mo_buf_; mod.posAmt = p[P_MO_POS_AMT]; }
     }
+    if (ctx.mtTarget == s) mod.cells = &ctx.mtCells;
     if (ctx.spTarget == s && ctx.spCur)
     {
         mod.splice = ctx.spCur;
@@ -377,8 +378,9 @@ void Voice::render(const EngineContext& ctx, float* l, float* r, int n)
         {
             const int o = s == 0 ? 0 : (P_B_ON - P_A_ON);
             // Phase Lock: every note starts at phase 0 with no random spread (the same punch on every hit)
-            if (vp[P_RS_LOCK] >= 0.5f) osc_[s].start(0.0f, 0.0f, rng_);
-            else osc_[s].start(vp[P_A_PHASE + o], vp[P_A_RAND + o], rng_);
+            const bool colony = vp[P_MT_ON] >= 0.5f && (int)vp[P_MT_TARGET] == s;
+            if (vp[P_RS_LOCK] >= 0.5f) osc_[s].start(0.0f, 0.0f, rng_, colony);
+            else osc_[s].start(vp[P_A_PHASE + o], vp[P_A_RAND + o], rng_, colony);
         }
         sub_.start(0.0f);
         noise_.start(rng_, vp[P_NOISE_LOOP] >= 0.5f);

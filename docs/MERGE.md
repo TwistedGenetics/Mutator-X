@@ -62,6 +62,18 @@ feature, or on the backlog below with a reason.
 | Settings > Home knobs, Preview | left out (module navigation; the desktop browser previews by loading) |
 | massive.json / massive.wav wavetable bank | **not imported**: a bank named after a commercial synth's library; MUTATOR X ships no third-party waveform libraries |
 
+## MUTATOR v0.9c update (MUTATOR X 0.3.0)
+
+| MUTATOR v0.9c | MUTATOR X 0.3.0 |
+|---|---|
+| MITOSIS mutator (mitosis.js `Cells`, engine `mcGlide` / `mcSum`) | ported: `Mitosis.h/.cpp`; the cells are the target oscillator's lanes (`WtOscillator`, 8 lanes), glided once per control block with MUTATOR's time constant (Glide x 0.33) |
+| Mitosis on Osc 1 / 2 / 3 | Osc A / B (Osc 3 is the Character osc here) |
+| Replay for every mutator (8 slots of state) | Replay covers Genetic A / B, Splice and Mitosis |
+| Disco Mode (Settings > Lights > Disco: 24 styles, Cycle, Random, after, speed) | ported to the desktop: Osc A's screen when idle (`DiscoMode.h`); settings in the lit MUTATOR's menu |
+| The lit word's outline as a layer behind the letters | ported (`MutatorLight.h`) |
+| The silent "scope engine" for the Home screen | not needed (the desktop's wave views draw the tables) |
+| Settings pages regrouped (Lights / Colours / Disco on one page) | the desktop keeps them in the MUTATOR word's menu |
+
 ## Left out: modular-only
 
 Not part of a plugin or an MPC instrument, so not ported: CV inputs 1-3 and their CV / Gate / Clock / Chord modes,

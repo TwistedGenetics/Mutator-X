@@ -1,5 +1,32 @@
 # MUTATOR X version history
 
+## 0.3.0 (28 Nov 2026): MUTATOR v0.9c (Mitosis, Disco Mode)
+
+Matches **MUTATOR v0.9c** (artifact version 1795888647-b194: mitosis.js v0.1, engine.js with the cell colony,
+Disco Mode). Copy in `docs/upstream/mutator-v0.9c/`.
+
+- **MITOSIS** (mutator 3): the target oscillator (A or B) becomes a colony of up to 8 cells, copies of it with their
+  own detune, stereo place and level, playing as its lanes in place of unison. On each tick of its own clock the
+  colony Divides (1 > 2 > 4 > 8, then merges back), Drifts, Pulses (one cell, then all) or Scatters; Merge pulls it
+  back to one centred cell; Octaves lets a cell jump an octave; every cell glides to its new place (Glide). Spread
+  (up to 2 semitones), Width, Cells (2 / 4 / 8), Seed, Freeze, Step / Back / One Cell; Mutations Mid / Crazy make the
+  colony fly apart now and then. Same ten clocks with Every and Chance.
+- **Replay** now records and replays Mitosis too (four mutators).
+- 4 **Mitosis** presets (72 in all): Dividing Reese, Breathing Supersaw, Cell Pulse Stab, Scatter Hoover. Every
+  earlier preset renders exactly as in 0.2.0.
+- **Disco Mode** (desktop): after a few seconds of silence Osc A's screen turns into the word MUTATOR, animated in one
+  of 24 styles (Rise, Fly in, Drop, Shake, Swirl, Ripple, Glitch, Divide, Bounce, Melt, Spin, Pulse, Scan, Fly
+  through, Warp, Tumble, Carousel, Slam, Explode, Vortex, Quake, Jelly, Tornado, Tunnel) or Cycle / Random, in the lit
+  MUTATOR's colours with a solid 3D edge and slinky trails. Set it from the MUTATOR word's menu (style, after how
+  long, speed, show now); click the screen or play to bring the wave back.
+- The lit MUTATOR's printed outline is now a layer behind the letters (as on the module), so the font's overlapping
+  strokes inside A, M and R no longer show.
+- Desktop: new **MITOSIS** tab with MUTATOR's dish view (left-right = stereo, up-down = pitch).
+- MPC: new **MITOSIS** page (MOD key) in place of M CURVE (the 32-page limit); the 16 matrix curves are in the
+  MPC's parameter list. Mitosis Step / Back / One Cell and a Colony readout.
+- Tests: Mitosis rules (divide cycle, pulse, determinism, history, bounds), the colony in the engine (wide, level,
+  deterministic), threaded run; 23 suites, TSan / ASan clean.
+
 ## 0.2.0 (28 Nov 2026): MUTATOR v0.9b (Splice, Replay, Mutations), black casing, the lit MUTATOR
 
 Matches **MUTATOR v0.9b** (artifact version 1795882639-079b: genetics.js v0.2, splice.js v0.1, the Replay and

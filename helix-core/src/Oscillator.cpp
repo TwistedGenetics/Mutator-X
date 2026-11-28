@@ -136,8 +136,29 @@ static inline bool isPhaseWarp(Warp w) { return w != Warp::Off && w != Warp::Am 
 
 // --------------------------------------------------------------------------------------------- unison
 
-void WtOscillator::configureLanes(const OscBlock& b)
+void WtOscillator::configureLanes(const OscBlock& b, const mitosis::Colony* cells)
 {
+    if (cells)
+    {
+        // MITOSIS: one lane per cell (its detune, its place in the stereo field, its gliding level); equal-power
+        // pan, normalised so one cell or eight sound about as loud
+        int last = 0;
+        float sumSq = 0.0f;
+        for (int i = 0; i < kMaxLanes; ++i) if (cells->lvl[i] >= 0.0005f) { last = i; sumSq += cells->lvl[i] * cells->lvl[i]; }
+        lanes_ = last + 1;
+        const float g = 1.0f / std::sqrt(std::max(sumSq, 0.25f));
+        for (int i = 0; i < lanes_; ++i)
+        {
+            const float lv = cells->lvl[i] >= 0.0005f ? cells->lvl[i] : 0.0f;
+            ratio_[i] = fastExp2(cells->det[i] * (1.0f / 12.0f));
+            const float pan = clamp(b.pan + cells->pan[i], -1.0f, 1.0f);
+            const float ang = (pan + 1.0f) * 0.25f * kPi;
+            gainM_[i] = lv * g;
+            gainL_[i] = std::cos(ang) * 1.41421356f * gainM_[i];
+            gainR_[i] = std::sin(ang) * 1.41421356f * gainM_[i];
+        }
+        return;
+    }
     const int n = clamp(b.unison, 1, kMaxUnison);
     lanes_ = n;
     float w[kMaxUnison], sumSq = 0.0f;
@@ -167,7 +188,7 @@ void WtOscillator::render(const Wavetable* wt, const OscBlock& b, const OscModIn
                           float* mono, int n)
 {
     if (!wt || n <= 0) { for (int i = 0; i < n; ++i) mono[i] = 0.0f; return; }
-    configureLanes(b);
+    configureLanes(b, mod.cells);
 
     const int os = b.oversample ? 2 : 1;
     const Warp w0 = b.warp[0], w1 = b.warp[1];
@@ -218,7 +239,7 @@ void WtOscillator::render(const Wavetable* wt, const OscBlock& b, const OscModIn
     const float fnLo = (float)nLo, fnHi = (float)nHi;
     const float mixHi = mip.mix;
 
-    float inc[kMaxUnison];
+    float inc[kMaxLanes];
     for (int k = 0; k < lanes_; ++k) inc[k] = baseInc * ratio_[k] / (float)os;
 
     const float invN = 1.0f / (float)n;

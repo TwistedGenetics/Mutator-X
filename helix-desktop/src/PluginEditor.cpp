@@ -25,6 +25,11 @@ public:
         const int o = oscOff(slot);
         setPower(std::make_unique<ParamToggle>(pg.proc, P_A_ON + o));
         view_ = pg.own(std::make_unique<WavetableView>(pg.proc, slot), this);
+        if (slot == 0)   // Disco Mode lives over Osc A's screen (MUTATOR's Home wave)
+        {
+            disco_ = std::make_unique<::mutatorx::DiscoView>(pg.proc);
+            addChildComponent(*disco_);
+        }
         addAndMakeVisible(table_);
         table_.setTooltip("Wavetable: the built-in tables, your Wavetables folder and any folders you add (... menu)");
         table_.onChange = [this] {
@@ -64,6 +69,7 @@ public:
         prevT_.setBounds(title.removeFromRight(22).reduced(0, 1));
         auto c = content();
         view_->setBounds(c.removeFromTop(170));
+        if (disco_) disco_->setBounds(view_->getBounds());
         c.removeFromTop(6);
         const int rh = (c.getHeight() - 4) / 3;
         layoutRow(c.removeFromTop(rh), {oct_, semi_, fine_, pos_, level_, pan_});
@@ -216,6 +222,7 @@ private:
     Page& page_;
     int slot_;
     WavetableView* view_;
+    std::unique_ptr<::mutatorx::DiscoView> disco_;
     juce::ComboBox table_;
     juce::TextButton prevT_{"<"}, nextT_{">"}, more_{"..."};
     std::unique_ptr<juce::FileChooser> chooser_;
@@ -683,6 +690,7 @@ private:
 
 #include "MutatorPage.h"
 #include "SplicePage.h"
+#include "MitosisPage.h"
 
 // --------------------------------------------------------------------------------------------- FX tab
 
@@ -1400,13 +1408,14 @@ HelixEditor::HelixEditor(HelixProcessor& p) : AudioProcessorEditor(&p), proc_(p)
     tabs_.push_back(std::make_unique<OscTab>(proc_));
     tabs_.push_back(std::make_unique<MutatorTab>(proc_));
     tabs_.push_back(std::make_unique<SpliceTab>(proc_));
+    tabs_.push_back(std::make_unique<MitosisTab>(proc_));
     tabs_.push_back(std::make_unique<FxTab>(proc_));
     tabs_.push_back(std::make_unique<MatrixTab>(proc_));
     tabs_.push_back(std::make_unique<MixTab>(proc_));
     tabs_.push_back(std::make_unique<PerfTab>(proc_));
     tabs_.push_back(std::make_unique<GlobalTab>(proc_, *this));
-    const char* names[] = {"OSC", "MUTATOR", "SPLICE", "FX", "MATRIX", "MIX / OTT", "PERFORMER", "GLOBAL"};
-    for (int i = 0; i < 8; ++i)
+    const char* names[] = {"OSC", "MUTATOR", "SPLICE", "MITOSIS", "FX", "MATRIX", "MIX / OTT", "PERFORMER", "GLOBAL"};
+    for (int i = 0; i < 9; ++i)
     {
         auto* b = tabButtons_.add(new juce::TextButton(names[i]));
         b->onClick = [this, i] { showTab(i); };
@@ -1423,7 +1432,7 @@ HelixEditor::HelixEditor(HelixProcessor& p) : AudioProcessorEditor(&p), proc_(p)
     // (screenshots and UI checks).
     if (const char* prog = std::getenv("MUTATORX_START_PROGRAM")) proc_.setCurrentProgram(std::atoi(prog));
     const char* start = std::getenv("MUTATORX_START_PAGE");
-    showTab(start ? juce::jlimit(0, 7, std::atoi(start)) : 0);
+    showTab(start ? juce::jlimit(0, 8, std::atoi(start)) : 0);
     startTimerHz(30);
 }
 

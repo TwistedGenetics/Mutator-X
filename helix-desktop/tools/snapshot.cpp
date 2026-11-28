@@ -9,6 +9,7 @@
 #include "../src/PluginEditor.h"
 #undef private
 #include "../src/Theme.h"
+#include <functional>
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 
@@ -44,8 +45,8 @@ int main(int argc, char** argv)
     };
     run(1500);
     auto* he = dynamic_cast<HelixEditor*>(ed.get());
-    const char* names[] = {"osc", "mutator", "splice", "fx", "matrix", "mix", "performer", "global"};
-    for (int t = 0; t < 8; ++t)
+    const char* names[] = {"osc", "mutator", "splice", "mitosis", "fx", "matrix", "mix", "performer", "global"};
+    for (int t = 0; t < 9; ++t)
     {
         if (he) he->showTab(t);
         run(700);
@@ -53,6 +54,41 @@ int main(int argc, char** argv)
         juce::FileOutputStream os(out.getChildFile(juce::String("mutatorx_") + names[t] + ".png"));
         os.setPosition(0); os.truncate();
         juce::PNGImageFormat().writeImageToStream(img, os);
+    }
+    // Disco Mode: release the note, force it on, and grab Osc A's screen in a few styles
+    if (he && proc)
+    {
+        std::function<mutatorx::DiscoView*(juce::Component*)> find = [&](juce::Component* c) -> mutatorx::DiscoView* {
+            if (auto* d = dynamic_cast<mutatorx::DiscoView*>(c)) return d;
+            for (auto* k : c->getChildren()) if (auto* d = find(k)) return d;
+            return nullptr;
+        };
+        he->showTab(0);
+        midi.addEvent(juce::MidiMessage::noteOff(1, 45), 0);
+        run(300);
+        if (auto* d = find(he))
+        {
+            for (int st : {1, 5, 14, 23})
+            {
+                proc->settings().setValue("discoStyle", st);
+                mutatorx::MutatorLight::discoShowNow() = juce::Time::getMillisecondCounterHiRes() + 1.0;
+                d->setVisible(false);
+                const auto end = juce::Time::getMillisecondCounter() + 2300;
+                while (juce::Time::getMillisecondCounter() < end)
+                {
+                    for (int k = 0; k < 3; ++k) p->processBlock(buf, midi);
+                    if (he->light_) he->light_->timerCallback();
+                    d->timerTick();
+                    juce::Thread::sleep(33);
+                }
+                auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 1.0f);
+                juce::FileOutputStream os(out.getChildFile("mutatorx_disco_" + juce::String(st) + ".png"));
+                os.setPosition(0); os.truncate();
+                juce::PNGImageFormat().writeImageToStream(img.getClippedImage(ed->getLocalArea(d, d->getLocalBounds())), os);
+                // stop it so the next style starts from its intro
+                d->hide();
+            }
+        }
     }
     ed.reset();
     p->releaseResources();

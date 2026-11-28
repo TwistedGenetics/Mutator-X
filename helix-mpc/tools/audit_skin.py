@@ -149,6 +149,8 @@ FOLDED |= {"Name Cursor", "Name Letter", "Clear Name"}
 # (and on the desktop), not on a skin page: set-and-forget ones (seed, split, max generations, recall, auto capture)
 # and Freeze (Evo Clock = Manual does the same from the screen)
 FOLDED |= {x + " " + n for x in "AB" for n in ("Freeze", "Split", "Seed", "Max Gens", "Recall", "Auto Capture")}
+# MUTATOR X 0.3.0: MITOSIS took the M CURVE page (32 pages); the 16 matrix curves are in the parameter list
+FOLDED |= {"M%d Curve" % m for m in range(1, 17)}
 missing = []
 for pg in old["pages"]:
     for c in pg["controls"]:

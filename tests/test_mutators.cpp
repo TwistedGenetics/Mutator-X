@@ -5,9 +5,11 @@
 #include "helix/Engine.h"
 #include "helix/Genetics.h"
 #include "helix/Splice.h"
+#include "helix/Mitosis.h"
 #include <cmath>
 #include <atomic>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 using namespace helix;
@@ -249,6 +251,75 @@ int main()
         run(e, 2);
         CHECK(!e.replayInfo().on && e.replayInfo().events == 0, "cleared");
     }
+    // ---------------------------------------------------------------- mitosis rules
+    {
+        mitosis::Cells c(4);
+        CHECK(c.cells() == 1 && c.colony().lvl[0] == 1.0f && c.colony().lvl[1] == 0.0f, "starts as one cell");
+        mitosis::Options o; o.max = 8; o.style = mitosis::ST_DIVIDE; o.merge = 0.0f; o.spread = 0.5f;
+        std::vector<int> n;
+        for (int k = 0; k < 7; ++k) { c.step(o); n.push_back(c.cells()); }
+        CHECK(n[0] == 2 && n[1] == 4 && n[2] == 8 && n[3] == 4 && n[4] == 2 && n[5] == 1 && n[6] == 2,
+              "divide cycle %d %d %d %d %d %d %d", n[0], n[1], n[2], n[3], n[4], n[5], n[6]);
+        // determinism and history
+        mitosis::Cells a(9), b(9);
+        mitosis::Options m; m.max = 8; m.oct = true; m.wild = 0.7f;
+        for (int k = 0; k < 30; ++k) { a.step(m); b.step(m); }
+        const mitosis::State sa = a.state(), sb = b.state();
+        bool same = sa.n == sb.n;
+        for (int k = 0; k < mitosis::kMaxCells; ++k) same = same && sa.det[k] == sb.det[k] && sa.pan[k] == sb.pan[k];
+        CHECK(same, "mitosis not deterministic");
+        for (int k = 0; k < mitosis::kMaxCells; ++k)
+            CHECK(std::fabs(sa.det[k]) <= 24.0f && std::fabs(sa.pan[k]) <= 1.0f, "cell out of range %g %g", sa.det[k], sa.pan[k]);
+        CHECK(a.back() && a.generation() == 29, "mitosis back");
+        a.step(m);
+        CHECK(a.state().n == sa.n && a.state().det[3] == sa.det[3], "mitosis history replay");
+        // Pulse: one, then many, then one
+        mitosis::Cells p(2); mitosis::Options q; q.max = 4; q.style = mitosis::ST_PULSE; q.merge = 0.0f;
+        p.step(q); const int p1 = p.cells(); p.step(q); const int p2 = p.cells();
+        CHECK(p1 == 4 && p2 == 1, "pulse %d %d", p1, p2);
+    }
+
+    // ---------------------------------------------------------------- mitosis in the engine
+    {
+        auto render = [](bool mt) {
+            Engine e;
+            e.prepare(44100.0, 256);
+            e.setRealtime(false);
+            e.params().set(P_MT_ON, mt ? 1.0f : 0.0f);
+            e.params().set(P_MT_STYLE, (float)mitosis::ST_SCATTER);
+            e.params().set(P_MT_CLOCK, (float)gen::CK_NOTE);
+            e.params().set(P_MT_SPREAD, 0.6f);
+            e.params().set(P_MT_GLIDE, 20.0f);
+            std::vector<float> L, R;
+            std::vector<float> l(256), r(256);
+            Transport tr = transport();
+            MidiMsg m = on(48);
+            for (int b = 0; b < 160; ++b)
+            {
+                e.process(l.data(), r.data(), 256, b == 2 ? &m : nullptr, b == 2 ? 1 : 0, tr);
+                e.collectGarbage();
+                L.insert(L.end(), l.begin(), l.end()); R.insert(R.end(), r.begin(), r.end());
+            }
+            return std::make_tuple(L, R, e.mitosisInfo());
+        };
+        auto [l0, r0, i0] = render(false);
+        auto [l1, r1, i1] = render(true);
+        auto [l2, r2, i2] = render(true);
+        CHECK(!i0.active && i1.active && i1.cells == 8 && i1.generation == 1, "mitosis engine: active %d cells %d gen %d", i1.active, i1.cells, i1.generation);
+        int live = 0;
+        for (int k = 0; k < mitosis::kMaxCells; ++k) if (i1.now.lvl[k] > 0.9f) ++live;
+        CHECK(live == 8, "cells glided in (%d)", live);
+        // the colony is wide (L and R differ) where the plain oscillator is centred, and about as loud
+        double side0 = 0, side1 = 0;
+        for (size_t i = 0; i < l0.size(); ++i) { side0 += std::fabs(l0[i] - r0[i]); side1 += std::fabs(l1[i] - r1[i]); }
+        CHECK(side1 > side0 * 4.0 + 1.0, "colony not wide (%g vs %g)", side1, side0);
+        const double a = rms(l0, l0.size() / 2), b = rms(l1, l1.size() / 2);
+        CHECK(b > a * 0.4 && b < a * 2.5, "colony level %g vs %g", b, a);
+        bool same = l1.size() == l2.size();
+        for (size_t i = 0; same && i < l1.size(); ++i) same = l1[i] == l2[i];
+        CHECK(same, "mitosis render not deterministic");
+    }
+
     // ---------------------------------------------------------------- threads: audio + a UI / worker thread
     {
         Engine e;
@@ -261,13 +332,17 @@ int main()
         e.params().set(P_SP_ON, 1.0f);
         e.params().set(P_SP_CLOCK, (float)gen::CK_FREE);
         e.params().set(P_SP_RATE, 20.0f);
+        e.params().set(P_MT_ON, 1.0f);
+        e.params().set(P_MT_CLOCK, (float)gen::CK_FREE);
+        e.params().set(P_MT_RATE, 20.0f);
         std::atomic<bool> stop{false};
         std::thread ui([&] {
             int k = 0;
             while (!stop.load())
             {
                 e.collectGarbage();
-                (void)e.spliceInfo(); (void)e.replayInfo(); (void)e.lightMonitor();
+                (void)e.spliceInfo(); (void)e.replayInfo(); (void)e.lightMonitor(); (void)e.mitosisInfo();
+                if (k % 11 == 0) e.mitosisCommand(MC_STEP);
                 if (++k % 7 == 0) e.spliceCommand(SC_STEP);
                 if (k % 50 == 0) e.replayCommand(RC_LOCK);
                 if (k % 13 == 0) e.params().set(P_SP_SLICES, (float)(k % 5));

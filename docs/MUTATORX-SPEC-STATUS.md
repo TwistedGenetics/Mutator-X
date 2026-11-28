@@ -210,7 +210,7 @@ Stability 0.3, Bass Lock 1-2. Measured on the first 40 harmonics, one spectrum p
 The morph cycles through the same timbres every bar and drags the bass with it; the organism never repeats, moves
 the upper spectrum further than the morph, and leaves the low end untouched. Picture: `docs/demo/morph_vs_genetic.png`.
 
-## 7. Known limitations (0.2.0)
+## 7. Known limitations (0.3.0)
 
 - Untested on MPC hardware and in macOS hosts (built and tested on Linux: core, tests, VST3, the MPC native plugin
   and host simulator). The ARM MPC binaries are built by CI (needs zig).
@@ -223,6 +223,8 @@ the upper spectrum further than the morph, and leaves the low end untouched. Pic
   Frozen recall is exact, an Original recall re-breeds once both tables have loaded.
 - The MPC shows the most-used genetic controls (Freeze, Seed, Split, Max Gens, Recall, Back, Auto Capture, Chance and
   some Splice / Replay settings are reachable as plugin parameters but not on a page) because the MPC allows 32 pages.
+- Mitosis cells glide once per control block (MUTATOR glides per sample); a colony of 8 costs 8 oscillator lanes
+  per voice. The MPC shows Mitosis in place of the matrix curve page (curves are in the parameter list).
 - Replay keeps the mutators' states, not the modulation (MUTATOR's mod frames), and the recording is not saved with
   the preset (a genetic state is 4 KB per change, up to 256 changes). Replay timing follows the service rate (~30 Hz
   live, every block offline).

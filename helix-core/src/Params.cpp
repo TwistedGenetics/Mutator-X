@@ -90,6 +90,8 @@ const std::vector<std::string> rpTiming = {"As Played", "Clock Steps"};
 const std::vector<std::string> rpPlay = {"One Shot", "Loop", "Ping-Pong"};
 const std::vector<std::string> rpSync = {"Off", "1/16", "1/8", "1/4", "1/2", "1 Bar", "2 Bars", "4 Bars"};
 const std::vector<std::string> rpUntil = {"Key Up", "Press Again"};
+const std::vector<std::string> mitCells = {"2", "4", "8"};
+const std::vector<std::string> mitStyle = {"Mixed", "Divide", "Drift", "Pulse", "Scatter"};
 extern const std::vector<std::string> modDest;
 } // namespace choices
 

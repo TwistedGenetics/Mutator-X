@@ -226,6 +226,35 @@ void Engine::geneticClock(int n)
     ctx_.spXf1 = spXf_;
     if (!spOn) spHave_ = spHave_ && p[P_SP_ON] >= 0.5f;
 
+    // ---- mitosis: its clock, the new colony, and every cell gliding to its new place ----
+    if (p[P_MT_ON] >= 0.5f && p[P_MT_FREEZE] < 0.5f)
+    {
+        const int t = mutClockTicks(3, (int)p[P_MT_CLOCK], p[P_MT_RATE], (int)p[P_MT_DIV], (int)p[P_MT_EVERY], p[P_MT_CHANCE], dt);
+        if (t > 0) mtTicks_.fetch_add((uint32_t)t, std::memory_order_relaxed);
+    }
+    else mclk_[3].lastDiv = -1;
+    if (mtMiddle_.load(std::memory_order_acquire) & 4)
+    {
+        const int old = mtMiddle_.exchange(mtFront_, std::memory_order_acq_rel);
+        mtFront_ = old & 3;
+        mtGoal_ = mtBuf_[mtFront_];
+    }
+    {
+        mitosis::Colony& c = ctx_.mtCells;
+        // MUTATOR: per sample k = 1 - exp(-1 / (glide * sr * 0.33)); here once per block
+        const float k = 1.0f - std::exp(-(float)n / (std::max(0.005f, p[P_MT_GLIDE] * 0.001f) * sr * 0.33f));
+        for (int i = 0; i < mitosis::kMaxCells; ++i)
+        {
+            c.det[i] += (mtGoal_.det[i] - c.det[i]) * k;
+            c.pan[i] += (mtGoal_.pan[i] - c.pan[i]) * k;
+            c.lvl[i] += (mtGoal_.lvl[i] - c.lvl[i]) * k;
+            mtShown_[i].store(c.det[i], std::memory_order_relaxed);
+            mtShown_[mitosis::kMaxCells + i].store(c.pan[i], std::memory_order_relaxed);
+            mtShown_[2 * mitosis::kMaxCells + i].store(c.lvl[i], std::memory_order_relaxed);
+        }
+        ctx_.mtTarget = p[P_MT_ON] >= 0.5f ? (int)p[P_MT_TARGET] : -1;
+    }
+
     // ---- clock events are consumed once per block ----
     evNoteOn_ = evNoteOff_ = evNewNote_ = 0;
     samplesDone_.fetch_add((uint64_t)n, std::memory_order_relaxed);

@@ -52,6 +52,8 @@ enum MpcParam : int
     // MUTATOR X 0.2.0 splice commands, replay commands and a read-only readout each (value flips to redraw)
     MP_SP_STEP, MP_SP_BACK, MP_SP_STRAIGHT, MP_SP_INFO,
     MP_RP_RECORD, MP_RP_LOCK, MP_RP_LIVE, MP_RP_CLEAR, MP_RP_INFO,
+    // MUTATOR X 0.3.0 mitosis commands and a read-only colony readout
+    MP_MT_STEP, MP_MT_BACK, MP_MT_RESET, MP_MT_INFO,
     kMpcParamEnd
 };
 constexpr int kMpcNumParams = kMpcParamEnd;

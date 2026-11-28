@@ -95,7 +95,7 @@ extern const std::vector<std::string> reverbType;
 extern const std::vector<std::string> quality;
 extern const std::vector<std::string> onOff;
 extern const std::vector<std::string> genCrossover, genMutation, genParentB, genClock, genLock, genRecall,
-    genEvery, mutIntensity, oscTarget, splSlices, splStyle, rpTiming, rpPlay, rpSync, rpUntil;
+    genEvery, mutIntensity, oscTarget, splSlices, splStyle, rpTiming, rpPlay, rpSync, rpUntil, mitCells, mitStyle;
 }
 
 } // namespace helix

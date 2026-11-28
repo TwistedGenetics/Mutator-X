@@ -48,6 +48,16 @@ public:
     ~MutatorLight() override { stopTimer(); }
 
     // The LED fades of the module's themes (A -> mid -> B), in the editor's theme order.
+    static const char* discoName(int s)
+    {
+        static const char* n[] = {"Off", "Rise", "Fly in", "Drop", "Shake", "Swirl", "Ripple", "Glitch", "Divide", "Bounce",
+                                  "Melt", "Spin", "Pulse", "Scan", "Fly through", "Warp", "Tumble", "Carousel", "Slam",
+                                  "Explode", "Vortex", "Quake", "Jelly", "Tornado", "Tunnel", "Cycle", "Random"};
+        return n[juce::jlimit(0, 26, s)];
+    }
+    // "Show now" request time for Disco Mode (UI thread)
+    static double& discoShowNow() { static double t = 0.0; return t; }
+
     static juce::Colour palette(int themeIdx, float t)
     {
         static const uint8_t P[5][3][3] = {{{126, 224, 138}, {63, 208, 216}, {46, 110, 255}},
@@ -64,12 +74,23 @@ public:
         return juce::Colour(mix(0), mix(1), mix(2));
     }
 
+    // the LED colours of the last frame (UI thread), for Disco Mode's word; empty when the light is off
+    // (where each LED sits on the theme's fade, 0..1: Disco Mode paints its word in these at full brightness)
+    static std::vector<juce::Colour>& currentLeds() { static std::vector<juce::Colour> v; return v; }
+
     void paint(juce::Graphics& g) override
     {
         const auto r = getLocalBounds().toFloat();
         juce::Path word = wordPath(r);
         const auto wb = word.getBounds();
         const juce::Colour unlit(0xff151515);
+        const juce::Colour printed(0xffa7aeaa);
+        // (0.3.0, as on the module) the printed outline is its own layer BEHIND the letters, twice as thick: the
+        // letters cover its inner half, so the font's overlapping strokes inside A, M and R never show as lines
+        auto edge = [&] {
+            g.setColour(printed);
+            g.strokePath(word, juce::PathStrokeType(1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        };
         if (src_ != Off && !led_.empty())
         {
             // the diffuser: each LED is a gradient stop at its centre
@@ -92,13 +113,11 @@ public:
             g.setOpacity(0.85f * juce::jmin(1.0f, briNow_ * 1.4f));
             g.drawImageAt(glow_, 0, 0);
             g.setOpacity(1.0f);
+            edge();
             g.setGradientFill(grad);
         }
-        else g.setColour(unlit);
+        else { edge(); g.setColour(unlit); }
         g.fillPath(word);
-        // the printed light-grey outline (reads with the power off)
-        g.setColour(juce::Colour(0xffa7aeaa).withAlpha(src_ == Off ? 0.9f : 0.35f));
-        g.strokePath(word, juce::PathStrokeType(0.9f));
     }
 
     void mouseUp(const juce::MouseEvent&) override { showMenu(); }
@@ -151,7 +170,7 @@ private:
         const helix::LightMonitor m = proc_.engine().lightMonitor();
         std::vector<float> T((size_t)kLeds, 0.0f);
         float bri = bri_;
-        if (src_ == Off) { led_.clear(); repaint(); return; }
+        if (src_ == Off) { led_.clear(); currentLeds().clear(); repaint(); return; }
         if (src_ == Disco)
         {
             // slow, not-in-a-straight-line followers of level / bass / treble, auto-gain, bass-hit kicks
@@ -200,6 +219,8 @@ private:
         const juce::Colour unlit(0xff151515);
         std::vector<juce::Colour> leds;
         for (float t : T) leds.push_back(unlit.interpolatedWith(palette(th, t), juce::jlimit(0.0f, 1.0f, bri)));
+        currentLeds().clear();
+        for (float t : T) currentLeds().push_back(palette(th, t));
         if (leds != led_) { led_ = std::move(leds); repaint(); }
     }
 
@@ -231,6 +252,21 @@ private:
         m.addSubMenu("Brightness", briM);
         m.addSubMenu("Fixed: fade", fadeM, src_ == Fixed);
         m.addSubMenu("Fixed: spread", sprM, src_ == Fixed);
+        // DISCO MODE: after a few seconds of silence Osc A's display turns into the word MUTATOR, animated
+        juce::PopupMenu discoM, styleM, afterM, speedM;
+        const int dst = proc_.settings().getIntValue("discoStyle", 1);
+        for (int k = 0; k < 27; ++k) styleM.addItem(600 + k, discoName(k), true, k == dst);
+        const int da = proc_.settings().getIntValue("discoAfter", 4);
+        for (int a : {2, 4, 6, 10, 15, 20, 30}) afterM.addItem(700 + a, juce::String(a) + " s", true, a == da);
+        const double ds = proc_.settings().getDoubleValue("discoSpeed", 1.0);
+        const double speeds[] = {0.5, 0.75, 1.0, 1.5, 2.0, 3.0};
+        for (int k = 0; k < 6; ++k) speedM.addItem(800 + k, juce::String(speeds[k], 2) + "x", true, std::abs(ds - speeds[k]) < 0.01);
+        discoM.addSubMenu(juce::String("Style: ") + discoName(dst), styleM);
+        discoM.addSubMenu("After silence", afterM, dst > 0);
+        discoM.addSubMenu("Speed", speedM, dst > 0);
+        discoM.addItem(900, "Show now", dst > 0);
+        m.addSeparator();
+        m.addSubMenu("Disco Mode (Osc A's screen when idle)", discoM);
         m.addSeparator();
         m.addItem(1, "Colours follow the theme (GLOBAL > Theme)", false, false);
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this](int r) {
@@ -239,6 +275,10 @@ private:
             else if (r > 300 && r <= 310) bri_ = (float)(r - 300) / 10.0f;
             else if (r > 400 && r <= 410) fade_ = (float)(r - 400) / 10.0f;
             else if (r > 500 && r <= 510) spread_ = (float)(r - 500) / 10.0f;
+            else if (r >= 600 && r < 627) { proc_.settings().setValue("discoStyle", r - 600); return; }
+            else if (r > 700 && r <= 730) { proc_.settings().setValue("discoAfter", r - 700); return; }
+            else if (r >= 800 && r < 806) { const double sp[] = {0.5, 0.75, 1.0, 1.5, 2.0, 3.0}; proc_.settings().setValue("discoSpeed", sp[r - 800]); return; }
+            else if (r == 900) { discoShowNow() = juce::Time::getMillisecondCounterHiRes(); return; }
             else return;
             save();
             led_.clear();

@@ -12,6 +12,7 @@
 #include "helix/TableRead.h"
 #include "helix/Halfband.h"
 #include "helix/Splice.h"
+#include "helix/Mitosis.h"
 
 namespace helix {
 
@@ -53,16 +54,24 @@ struct OscModInputs
     const splice::Pattern* splice = nullptr;
     const splice::Pattern* splicePrev = nullptr;
     float spliceXf0 = 1.0f, spliceXf1 = 1.0f, spliceSmooth = 0.3f, spliceMix = 1.0f;
+    // MITOSIS mutator (MUTATOR X 0.3.0): the lanes become the colony's cells (in place of unison)
+    const mitosis::Colony* cells = nullptr;
 };
+
+constexpr int kMaxLanes = mitosis::kMaxCells;   // 8: unison uses up to kMaxUnison of them
 
 class WtOscillator
 {
 public:
     void setSampleRate(float sr) { invSr_ = 1.0f / sr; }
     // phase: start phase 0..1, randomAmt: 0..1 random offset per lane
-    void start(float phase, float randomAmt, Rng& rng)
+    // colony: the Mitosis cells start spread round the cycle (as on the module), not on top of each other
+    void start(float phase, float randomAmt, Rng& rng, bool colony = false)
     {
         for (int i = 0; i < kMaxUnison; ++i) phase_[i] = wrap01(phase + randomAmt * rng.uni());
+        // the 8th lane (Mitosis only) takes no draw from rng, so unison patches start exactly as before
+        phase_[kMaxLanes - 1] = wrap01(phase + randomAmt * wrap01(phase_[3] * 7.31f));
+        if (colony) for (int i = 1; i < kMaxLanes; ++i) phase_[i] = wrap01(phase_[i] + 0.137f * (float)i);
         decL_.reset(); decR_.reset();
     }
 
@@ -77,12 +86,12 @@ public:
     static float maxWarpAmount(Warp w, float otherSpeed, float inc);
 
 private:
-    void configureLanes(const OscBlock& b);
+    void configureLanes(const OscBlock& b, const mitosis::Colony* cells);
 
     float invSr_ = 1.0f / 44100.0f;
-    float phase_[kMaxUnison] = {};
-    float ratio_[kMaxUnison] = {};
-    float gainL_[kMaxUnison] = {}, gainR_[kMaxUnison] = {}, gainM_[kMaxUnison] = {};
+    float phase_[kMaxLanes] = {};
+    float ratio_[kMaxLanes] = {};
+    float gainL_[kMaxLanes] = {}, gainR_[kMaxLanes] = {}, gainM_[kMaxLanes] = {};
     int lanes_ = 1;
     HalfbandDecimator decL_, decR_;
 };

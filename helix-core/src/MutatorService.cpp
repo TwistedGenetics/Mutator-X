@@ -144,6 +144,88 @@ void Engine::serviceSplice()
     if (dirty || rpSpliceDirty_) { publishPattern(splicer_.pattern()); rpSpliceDirty_ = false; }
 }
 
+// ---------------------------------------------------------------------------------------------- mitosis
+
+void Engine::mitosisCommand(int commands) { mtCmd_.fetch_or(commands, std::memory_order_acq_rel); }
+
+MitosisInfo Engine::mitosisInfo() const
+{
+    std::lock_guard<std::recursive_mutex> lk(nrt_);
+    MitosisInfo i;
+    i.active = mtActive_;
+    i.generation = cells_.generation();
+    i.cells = cells_.cells();
+    i.lastStyle = cells_.lastStyle();
+    i.target = cells_.colony();
+    for (int k = 0; k < mitosis::kMaxCells; ++k)
+    {
+        i.now.det[k] = mtShown_[k].load(std::memory_order_relaxed);
+        i.now.pan[k] = mtShown_[mitosis::kMaxCells + k].load(std::memory_order_relaxed);
+        i.now.lvl[k] = mtShown_[2 * mitosis::kMaxCells + k].load(std::memory_order_relaxed);
+    }
+    return i;
+}
+
+void Engine::publishColony(const mitosis::Colony& c)
+{
+    mtBuf_[mtBack_] = c;
+    const int old = mtMiddle_.exchange(mtBack_ | 4, std::memory_order_acq_rel);
+    mtBack_ = old & 3;
+}
+
+void Engine::serviceMitosis()
+{
+    const bool on = params_.getBool(P_MT_ON);
+    const uint32_t seed = (uint32_t)std::max(1, params_.getInt(P_MT_SEED));
+    const uint32_t ticks = mtTicks_.load(std::memory_order_relaxed);
+    if (!on)
+    {
+        if (mtActive_) { cells_.reset(); publishColony(cells_.colony()); }
+        mtActive_ = false;
+        mtTicksSeen_ = ticks;
+        mtCmd_.store(0, std::memory_order_relaxed);
+        return;
+    }
+    bool dirty = false;
+    if (!mtActive_ || seed != mtSeedSeen_)
+    {
+        cells_.setSeed(seed);
+        cells_.reset();
+        mtSeedSeen_ = seed;
+        dirty = true;
+        if (!mtActive_) mtTicksSeen_ = ticks;
+        mtActive_ = true;
+    }
+    const gen::Intensity k = gen::intensity(params_.getInt(P_MUT_INT));
+    mitosis::Options o;
+    o.max = mitosis::kCells[std::max(0, std::min(mitosis::kNumCellChoices - 1, params_.getInt(P_MT_CELLS)))];
+    o.spread = mitosis::spreadSemis(params_.get(P_MT_SPREAD)) * k.d;
+    o.width = params_.get(P_MT_WIDTH);
+    o.merge = params_.get(P_MT_MERGE) * k.s;
+    o.style = params_.getInt(P_MT_STYLE);
+    o.oct = params_.getBool(P_MT_OCT);
+    o.wild = k.w;
+    const int cmd = mtCmd_.exchange(0, std::memory_order_acq_rel);
+    if (cmd & MC_RESET) { cells_.reset(); dirty = true; }
+    if (cmd & MC_BACK) { if (cells_.back()) dirty = true; }
+    if (cmd & MC_STEP) { cells_.step(o); dirty = true; mutatorStepped(3); }
+    if (ticks != mtTicksSeen_)
+    {
+        const uint32_t n = std::min<uint32_t>(4, ticks - mtTicksSeen_);
+        mtTicksSeen_ = ticks;
+        if (replayOwns(3))
+        {
+            if (params_.getInt(P_RP_TIMING) == 1 && gateHeldA_.load(std::memory_order_relaxed) > 0) { replayAdvance(3); dirty = true; }
+        }
+        else if (!params_.getBool(P_MT_FREEZE))
+        {
+            for (uint32_t i = 0; i < n; ++i) { cells_.step(o); mutatorStepped(3); }
+            dirty = true;
+        }
+    }
+    if (dirty || rpMitosisDirty_) { publishColony(cells_.colony()); rpMitosisDirty_ = false; }
+}
+
 // ----------------------------------------------------------------------------------------------- replay
 
 void Engine::replayCommand(int commands) { rpCmd_.fetch_or(commands, std::memory_order_acq_rel); }
@@ -166,7 +248,8 @@ ReplayInfo Engine::replayInfo() const
 bool Engine::mutatorOn(int m) const
 {
     if (m < 2) return params_.getBool(gpi(m, P_GA_ON)) && gen_[m]->active;
-    return params_.getBool(P_SP_ON) && spActive_;
+    if (m == 2) return params_.getBool(P_SP_ON) && spActive_;
+    return params_.getBool(P_MT_ON) && mtActive_;
 }
 
 Engine::MutSnap Engine::snapMutator(int m) const
@@ -180,7 +263,8 @@ Engine::MutSnap Engine::snapMutator(int m) const
         s.cur = o.current();
         s.rng = o.rngState();
     }
-    else s.sp = splicer_.state();
+    else if (m == 2) s.sp = splicer_.state();
+    else s.mt = cells_.state();
     return s;
 }
 
@@ -193,7 +277,8 @@ void Engine::loadMutator(int m, const MutSnap& s)
         g.org.restore(s.anc, s.cur, s.rng);
         g.dirty = true;
     }
-    else { splicer_.load(s.sp); rpSpliceDirty_ = true; }
+    else if (m == 2) { splicer_.load(s.sp); rpSpliceDirty_ = true; }
+    else { cells_.load(s.mt); rpMitosisDirty_ = true; }
 }
 
 void Engine::mutatorStepped(int m)
@@ -232,7 +317,7 @@ double Engine::replayPosAt(double pt) const
 void Engine::replayApplyAt(double pos)
 {
     const auto& E = rpData_->ev;
-    for (int m = 0; m < 3; ++m)
+    for (int m = 0; m < kNumMutators; ++m)
     {
         if (!rpData_->start[m].used) continue;
         int k = -1;
@@ -260,8 +345,8 @@ void Engine::replayAdvance(int m)
 
 void Engine::replayStart(const ReplayTake& t)
 {
-    for (int m = 0; m < 3; ++m) loadMutator(m, t.start[m]);
-    for (int m = 0; m < 3; ++m) { rpCi_[m] = -1; rpIx_[m] = 0; }
+    for (int m = 0; m < kNumMutators; ++m) loadMutator(m, t.start[m]);
+    for (int m = 0; m < kNumMutators; ++m) { rpCi_[m] = -1; rpIx_[m] = 0; }
     rpPt_ = 0.0;
     rpPos_ = 0.0;
 }
@@ -272,7 +357,7 @@ void Engine::replaySet(bool on)
     if (on)
     {
         if (!rpData_) return;
-        for (int m = 0; m < 3; ++m) rpLive_[m] = rpData_->start[m].used ? snapMutator(m) : MutSnap{};
+        for (int m = 0; m < kNumMutators; ++m) rpLive_[m] = rpData_->start[m].used ? snapMutator(m) : MutSnap{};
         rpOn_ = true;
         replayStart(*rpData_);
         rpPlaying_ = false;
@@ -281,7 +366,7 @@ void Engine::replaySet(bool on)
     {
         rpOn_ = false;
         rpPlaying_ = false;
-        for (int m = 0; m < 3; ++m) if (rpLive_[m].used) loadMutator(m, rpLive_[m]);
+        for (int m = 0; m < kNumMutators; ++m) if (rpLive_[m].used) loadMutator(m, rpLive_[m]);
         for (auto& l : rpLive_) l = MutSnap{};
     }
 }
@@ -296,9 +381,9 @@ void Engine::serviceReplay()
     const bool gateEdge = serial != rpSerialSeen_;
     rpSerialSeen_ = serial;
     auto startStates = [&](ReplayTake& t) {
-        for (int m = 0; m < 3; ++m) t.start[m] = mutatorOn(m) ? snapMutator(m) : MutSnap{};
+        for (int m = 0; m < kNumMutators; ++m) t.start[m] = mutatorOn(m) ? snapMutator(m) : MutSnap{};
     };
-    auto anyOn = [&]() { for (int m = 0; m < 3; ++m) if (mutatorOn(m)) return true; return false; };
+    auto anyOn = [&]() { for (int m = 0; m < kNumMutators; ++m) if (mutatorOn(m)) return true; return false; };
     auto stopRec = [&]() {
         std::unique_ptr<ReplayTake> r = std::move(rpRec_);
         if (!r || r->ev.empty()) return;

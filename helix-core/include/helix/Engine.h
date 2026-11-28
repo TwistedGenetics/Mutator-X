@@ -22,6 +22,7 @@
 #include "helix/Params.h"
 #include "helix/SpscQueue.h"
 #include "helix/Splice.h"
+#include "helix/Mitosis.h"
 #include "helix/Voice.h"
 #include "helix/Wavetable.h"
 #include <atomic>
@@ -59,6 +60,9 @@ struct EngineContext
     const splice::Pattern* spCur = nullptr;
     const splice::Pattern* spPrev = nullptr;
     float spXf0 = 1.0f, spXf1 = 1.0f;
+    // Mitosis (MUTATOR X 0.3.0): which oscillator is a colony (-1 = none), its cells as they glide
+    int mtTarget = -1;
+    mitosis::Colony mtCells;
 };
 
 // Commands for the genetic oscillator (any thread; carried out by the next genetic service).
@@ -71,6 +75,16 @@ struct SpliceInfo
     bool active = false;
     int generation = 0, slices = 8, changed = 0, lastStyle = 0;
     splice::Pattern pattern;    // for displays
+};
+
+// Mitosis commands (any thread) and state (for displays)
+enum MitosisCommand : int { MC_STEP = 1, MC_BACK = 2, MC_RESET = 4 };
+struct MitosisInfo
+{
+    bool active = false;
+    int generation = 0, cells = 1, lastStyle = 0;
+    mitosis::Colony target;     // where the cells are going
+    mitosis::Colony now;        // where they are (gliding), read from the audio thread's last block
 };
 
 // REPLAY (MUTATOR X 0.2.0): record the mutations of one note, then play them back the same on every key press.
@@ -148,6 +162,8 @@ public:
     // ---- Splice and Replay mutators (MUTATOR X 0.2.0) ----
     void spliceCommand(int commands);              // SpliceCommand bits, any thread
     SpliceInfo spliceInfo() const;                 // non-real-time
+    void mitosisCommand(int commands);             // MitosisCommand bits, any thread
+    MitosisInfo mitosisInfo() const;               // non-real-time
     void replayCommand(int commands);              // ReplayCommand bits, any thread
     ReplayInfo replayInfo() const;                 // non-real-time
 
@@ -262,7 +278,8 @@ private:
 
     // ---- mutator clocks (audio thread): one per mutator, 0 = Genetic A, 1 = Genetic B, 2 = Splice ----
     struct MutClock { double acc = 0.0; long long lastDiv = -1; int evN = 0; gen::Rng rng{0x5EED}; };
-    MutClock mclk_[3];
+    static constexpr int kNumMutators = 4;         // Genetic A, Genetic B, Splice, Mitosis
+    MutClock mclk_[kNumMutators];
     int evNoteOn_ = 0, evNoteOff_ = 0, evNewNote_ = 0, keysDown_ = 0;
     bool keyDown_[128] = {};
     float lastLfoPh_ = 0.0f;
@@ -294,10 +311,25 @@ private:
     float spXf_ = 1.0f;
     bool spHave_ = false;
 
+    // ---- mitosis (non-real-time side under nrt_; audio side below) ----
+    void serviceMitosis();
+    mitosis::Cells cells_;
+    bool mtActive_ = false;
+    uint32_t mtTicksSeen_ = 0, mtSeedSeen_ = 0;
+    std::atomic<uint32_t> mtTicks_{0};
+    std::atomic<int> mtCmd_{0};
+    mitosis::Colony mtBuf_[3];
+    int mtBack_ = 0, mtFront_ = 2;
+    std::atomic<int> mtMiddle_{1};
+    void publishColony(const mitosis::Colony& c);
+    bool rpMitosisDirty_ = false;
+    mitosis::Colony mtGoal_;                        // audio side: where the cells glide to
+    std::atomic<float> mtShown_[3 * mitosis::kMaxCells];   // the gliding cells, for displays
+
     // ---- replay (non-real-time side under nrt_) ----
-    struct MutSnap { bool used = false; gen::Genome anc, cur; uint32_t rng = 1; splice::State sp; };
+    struct MutSnap { bool used = false; gen::Genome anc, cur; uint32_t rng = 1; splice::State sp; mitosis::State mt; };
     struct ReplayEvent { double t; int m; MutSnap s; };
-    struct ReplayTake { MutSnap start[3]; std::vector<ReplayEvent> ev; double len = 0.0; bool done = false; double t0 = 0.0; };
+    struct ReplayTake { MutSnap start[kNumMutators]; std::vector<ReplayEvent> ev; double len = 0.0; bool done = false; double t0 = 0.0; };
     void serviceReplay();
     bool mutatorOn(int m) const;
     MutSnap snapMutator(int m) const;
@@ -314,8 +346,8 @@ private:
     std::atomic<int> rpCmd_{0};
     bool rpOn_ = false, rpArmed_ = false, rpPlaying_ = false;
     std::unique_ptr<ReplayTake> rpRec_, rpData_, rpBuf_, rpLast_;
-    MutSnap rpLive_[3];
-    int rpCi_[3] = {-1, -1, -1}, rpIx_[3] = {0, 0, 0};
+    MutSnap rpLive_[kNumMutators];
+    int rpCi_[kNumMutators] = {-1, -1, -1, -1}, rpIx_[kNumMutators] = {0, 0, 0, 0};
     double rpPt_ = 0.0, rpPos_ = 0.0, rpLastNow_ = 0.0;
     uint32_t rpSerialSeen_ = 0;
     bool rpHeldSeen_ = false;

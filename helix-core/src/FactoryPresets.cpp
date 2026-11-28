@@ -145,6 +145,16 @@ struct B
     }
     // MUTATOR X 0.2.0 splice mutator: target osc, slices (index into 2/4/8/16/32), style, chop, edge smoothing,
     // return, clock (rate in Hz for Free / Random, a division for Tempo), seed
+    // MUTATOR X 0.3.0 mitosis mutator: target osc, cells (index into 2/4/8), style, spread, width, merge, clock (rate
+    // in Hz for Free / Random, a division for Tempo), cell glide (ms), seed
+    B& mitosis(int target, int cellsIdx, int style, float spread, float width, float merge, int clock, float rateOrDiv,
+               float glideMs, int seed = 1)
+    {
+        set(P_MT_ON, 1).set(P_MT_TARGET, (float)target).set(P_MT_CELLS, (float)cellsIdx).set(P_MT_STYLE, (float)style)
+            .set(P_MT_SPREAD, spread).set(P_MT_WIDTH, width).set(P_MT_MERGE, merge).set(P_MT_CLOCK, (float)clock)
+            .set(P_MT_GLIDE, glideMs).set(P_MT_SEED, (float)seed).set(P_A_UNISON, 1).set(P_B_UNISON, 1);
+        return clock == gen::CK_TEMPO ? set(P_MT_DIV, rateOrDiv) : set(P_MT_RATE, rateOrDiv);
+    }
     B& splice(int target, int slicesIdx, int style, float chop, float smooth, float ret, int clock, float rateOrDiv, int seed = 1)
     {
         set(P_SP_ON, 1).set(P_SP_TARGET, (float)target).set(P_SP_SLICES, (float)slicesIdx).set(P_SP_STYLE, (float)style)
@@ -284,6 +294,34 @@ void buildSplice(std::vector<Preset>& v)
        .splice(0, 2, ST_MIXED, 0.3f, 0.3f, 0.4f, gen::CK_TEMPO, (float)D1_8, 7).set(P_SP_MIX, 0.7f).set(P_MUT_INT, 1.0f)
        .filter(1, FilterType::LP24, 1800.0f, 0.25f, 0.2f, 0.3f).mono(25.0f).env(1, 2.0f, 300.0f, 1.0f, 150.0f);
       add(b, -7.0f); }
+}
+
+// MUTATOR X 0.3.0: the mitosis mutator (category "Mitosis"), re-voiced from the MUTATOR proof's four Mitosis presets.
+void buildMitosis(std::vector<Preset>& v)
+{
+    using namespace mitosis;
+    auto add = [&](B& b, float master) { b.p.params[P_MASTER] = master; v.push_back(b.p); };
+    { B b = reeseCore("Dividing Reese", "One saw that divides into 2, 4, 8 cells on successive notes, then merges back: the "
+                                        "Reese grows wider and thicker note by note and then collapses to one.");
+      b.p.category = "Mitosis";
+      b.set(P_B_ON, 0).mitosis(0, 2, ST_DIVIDE, 0.45f, 0.75f, 0.15f, gen::CK_NOTE, 0.0f, 520.0f, 4);
+      add(b, -7.0f); }
+    { B b("Breathing Supersaw", "Mitosis", "A saw colony of 8 cells drifting slowly apart in pitch and across the stereo "
+          "field about once every two seconds, gliding for 1.5 s: a supersaw that breathes. Long release and reverb.");
+      b.set(P_A_POS, kSaw).mitosis(0, 2, ST_DRIFT, 0.5f, 0.9f, 0.3f, gen::CK_FREE, 0.55f, 1500.0f, 8)
+       .subOsc(1, 0.2f).filter(1, FilterType::LP12, 5500.0f, 0.15f).env(1, 600.0f, 1200.0f, 0.9f, 1800.0f).reverb(1, 0.4f, 0.75f);
+      add(b, -8.0f); }
+    { B b("Cell Pulse Stab", "Mitosis", "Each hit flips between one cell and the whole colony: one stab thin, the next "
+          "wide and chorused. A quick glide; a dotted echo.");
+      b.set(P_A_POS, 0.85f).mitosis(0, 2, ST_PULSE, 0.35f, 0.8f, 0.2f, gen::CK_NOTE, 0.0f, 80.0f, 11)
+       .filter(1, FilterType::BP12, 1800.0f, 0.35f).env(1, 2.0f, 300.0f, 0.0f, 300.0f).delay(D1_8D, 0.45f, 0.3f);
+      add(b, -8.0f); }
+    { B b("Scatter Hoover", "Mitosis", "Hoover table as 4 cells that scatter to new pitches and places on every cycle of "
+          "LFO 1, sometimes an octave away: the rave hoover splitting apart.");
+      b.table(0, BuiltinTable::Hoover).set(P_A_POS, 0.5f).mitosis(0, 1, ST_SCATTER, 0.55f, 0.8f, 0.2f, gen::CK_LFO, 0.0f, 290.0f, 2)
+       .set(P_MT_OCT, 1).lfo(1, 0, true, D1_2).subOsc(0, 0.35f).filter(1, FilterType::LP24, 4200.0f, 0.25f)
+       .mono(40.0f).env(1, 30.0f, 600.0f, 0.8f, 600.0f);
+      add(b, -9.0f); }
 }
 
 // 0.4.6 jungle / drum & bass pack: 10 reese, 6 sub, 6 hoover / stab, 4 pads, 4 FX. Uses the newer engine parts
@@ -546,6 +584,7 @@ std::vector<Preset> build()
     for (size_t i = 0; i < v.size() && i < sizeof master / sizeof master[0]; ++i) v[i].params[P_MASTER] = master[i];
     buildGenetic(v);
     buildSplice(v);
+    buildMitosis(v);
     return v;
 }
 

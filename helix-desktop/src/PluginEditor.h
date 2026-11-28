@@ -12,6 +12,7 @@
 #include "Theme.h"
 #include "Widgets.h"
 #include "MutatorLight.h"
+#include "DiscoMode.h"
 #include <map>
 #include <memory>
 #include <vector>
