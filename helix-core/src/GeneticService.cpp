@@ -1,0 +1,372 @@
+// MUTATOR X: the genetic oscillator's service, run by Engine::collectGarbage() on a non-audio thread.
+//
+// Per oscillator slot, when "Genetic" is on:
+//   1. Parents. Parent A is the loaded table at the oscillator's WT position (two frames interpolated); Parent B is
+//      the other oscillator's table, the table's last frame, a built-in spectrum or nothing. Their DNA is crossed
+//      (Crossover / Cross Amt / Split, seeded) into the ancestor. When the parents change, the organism keeps its
+//      evolution but is now pulled towards the new ancestor (generation 0 simply restarts from it, so with no
+//      evolution the genetic oscillator plays the crossover child directly). A new Seed restarts the evolution.
+//   2. Evolution. The audio thread counts clock ticks (Free rate, Tempo division, Note On); each tick here is one
+//      generation (Evolve depth, Mutation type, Stability, Bass Lock), once the previous generation's crossfade has
+//      finished (so ticks that arrive faster than Gen Morph merge into one). Freeze and Max Gens stop it.
+//   3. Hand-over. The playing table becomes [previous generation, current generation], rebuilt with the usual
+//      band-limited mip levels (Wavetable::fromFrames) and passed through the lock-free queue; the voices
+//      crossfade from frame 0 to frame 1 over Gen Morph, phase-continuously (the oscillators keep their phase).
+// Level: every generation has the ancestor's energy (gen::sanitise) and the slot's fixed gain (from the ancestor's
+// peak), so a new generation never jumps in level.
+#include "helix/Engine.h"
+#include "helix/Genetics.h"
+#include "helix/ModSystem.h"
+#include "helix/WavIO.h"
+#include <algorithm>
+#include <cmath>
+
+namespace helix {
+
+namespace {
+constexpr int kGenStride = P_GB_ON - P_GA_ON;
+inline int gp(int slot, int param) { return param + slot * kGenStride; }   // param given as its P_GA_* index
+
+uint64_t fnv(uint64_t h, uint64_t v)
+{
+    for (int i = 0; i < 8; ++i) { h ^= (v >> (8 * i)) & 0xffu; h *= 1099511628211ull; }
+    return h;
+}
+
+// One cycle from a table at position pos (0..1), frames interpolated.
+void cycleAt(const Wavetable& wt, float pos, float* out)
+{
+    const int nf = wt.numFrames();
+    const float x = std::max(0.0f, std::min(1.0f, pos)) * (float)(nf - 1);
+    const int f0 = std::min((int)x, nf - 1), f1 = std::min(f0 + 1, nf - 1);
+    const float t = x - (float)f0;
+    const float* a = wt.fullFrame(f0);
+    const float* b = wt.fullFrame(f1);
+    for (int i = 0; i < gen::kCycle; ++i) out[i] = a[i] + (b[i] - a[i]) * t;
+}
+
+float peakOf(const float* x, int n)
+{
+    float p = 0.0f;
+    for (int i = 0; i < n; ++i) p = std::max(p, std::fabs(x[i]));
+    return p;
+}
+} // namespace
+
+// --------------------------------------------------------------------------------- non-real-time entry points
+
+WavetablePtr Engine::sourceTable(int slot) const
+{
+    std::lock_guard<std::recursive_mutex> lk(nrt_);
+    return (slot >= 0 && slot < kNumTableSlots) ? source_[slot] : nullptr;
+}
+
+void Engine::geneticCommand(int slot, int commands)
+{
+    if (slot < 0 || slot >= kNumTableSlots) return;
+    genCmd_[slot].fetch_or(commands, std::memory_order_acq_rel);
+}
+
+GeneticInfo Engine::geneticInfo(int slot) const
+{
+    GeneticInfo g;
+    if (slot < 0 || slot >= kNumTableSlots) return g;
+    g.active = genActive_[slot].load(std::memory_order_relaxed);
+    g.generation = genGeneration_[slot].load(std::memory_order_relaxed);
+    g.activity = genStepDist_[slot].load(std::memory_order_relaxed);
+    g.drift = genDriftNow_[slot].load(std::memory_order_relaxed);
+    g.lastType = genLastType_[slot].load(std::memory_order_relaxed);
+    g.captured = genCaptured_[slot].load(std::memory_order_relaxed);
+    return g;
+}
+
+bool Engine::geneticState(int slot, gen::Genome& ancestor, gen::Genome& current, uint32_t& rngState) const
+{
+    std::lock_guard<std::recursive_mutex> lk(nrt_);
+    if (slot < 0 || slot >= kNumTableSlots || !gen_[slot]->active) return false;
+    ancestor = gen_[slot]->org.ancestor();
+    current = gen_[slot]->org.current();
+    rngState = gen_[slot]->org.rngState();
+    return true;
+}
+
+void Engine::restoreGeneticState(int slot, const gen::Genome& ancestor, const gen::Genome& current, uint32_t rngState)
+{
+    std::lock_guard<std::recursive_mutex> lk(nrt_);
+    if (slot < 0 || slot >= kNumTableSlots) return;
+    GenSlot& g = *gen_[slot];
+    g.rAnc = ancestor; g.rCur = current; g.rRng = rngState;
+    g.pendingRestore = true;
+    g.key = 0;   // re-derive the parents at the next service, then apply the saved state
+}
+
+std::vector<float> Engine::geneticCapture(int slot) const
+{
+    std::lock_guard<std::recursive_mutex> lk(nrt_);
+    if (slot < 0 || slot >= kNumTableSlots) return {};
+    return gen_[slot]->capture;
+}
+
+bool Engine::exportGeneticCapture(int slot, const std::string& path, std::string* error) const
+{
+    std::vector<float> frames = geneticCapture(slot);
+    if (frames.empty()) { if (error) *error = "nothing captured"; return false; }
+    // Each frame without DC, the whole table normalised to a peak of 0.99: a standalone wavetable for any synth.
+    const size_t nf = frames.size() / gen::kCycle;
+    for (size_t f = 0; f < nf; ++f)
+    {
+        float* c = frames.data() + f * gen::kCycle;
+        double dc = 0.0;
+        for (int i = 0; i < gen::kCycle; ++i) dc += c[i];
+        dc /= gen::kCycle;
+        for (int i = 0; i < gen::kCycle; ++i) c[i] -= (float)dc;
+    }
+    const float pk = peakOf(frames.data(), (int)frames.size());
+    if (pk > 1e-9f) for (float& v : frames) v *= 0.99f / pk;
+    if (!writeWavFile(path, frames.data(), frames.size(), 1, 44100, true)) { if (error) *error = "could not write " + path; return false; }
+    return true;
+}
+
+// ------------------------------------------------------------------------------------------ table hand-over
+
+void Engine::retireLocked()
+{
+    TableHandle h;
+    while (retired_.pop(h)) h.ptr.reset();
+}
+
+bool Engine::pushTableLocked(int slot, WavetablePtr table, bool genetic)
+{
+    retireLocked();
+    TableHandle h{table, slot, genetic};
+    if (!pending_.push(std::move(h))) return false;
+    uiTables_[slot] = std::move(table);
+    return true;
+}
+
+// --------------------------------------------------------------------------------------- audio-thread clock
+
+// Called once per control block (audio thread): counts evolution ticks, ramps the generation crossfade and
+// fills the context's genetic fields.
+void Engine::geneticClock(int n)
+{
+    const float sr = (float)sampleRate_;
+    const float dt = (float)n / sr;
+    for (int s = 0; s < kNumTableSlots; ++s)
+    {
+        const float* p = ctx_.p;
+        const bool on = p[gp(s, P_GA_ON)] >= 0.5f;
+        // crossfade previous -> current generation
+        const float morphMs = std::max(1.0f, p[gp(s, P_GA_MORPH)]);
+        ctx_.genOn[s] = genPlaying_[s];
+        ctx_.genMorph0[s] = genMorph_[s];
+        if (genPlaying_[s] && genMorph_[s] < 1.0f)
+        {
+            genMorph_[s] = std::min(1.0f, genMorph_[s] + (float)n / (morphMs * 0.001f * sr));
+            if (genMorph_[s] >= 1.0f) genSettled_[s].store(true, std::memory_order_release);
+        }
+        ctx_.genMorph1[s] = genMorph_[s];
+        // mutation activity: a spike on each new generation, decaying over about half a second
+        const int g = genGeneration_[s].load(std::memory_order_relaxed);
+        genAct_[s] *= std::exp(-dt / 0.5f);
+        if (g != genSeenGeneration_[s])
+        {
+            genSeenGeneration_[s] = g;
+            genAct_[s] = std::min(1.0f, genAct_[s] * 0.5f + 4.0f * genStepDist_[s].load(std::memory_order_relaxed));
+        }
+        ctx_.genActivity[s] = on ? genAct_[s] : 0.0f;
+        ctx_.genDrift[s] = on ? genDriftNow_[s].load(std::memory_order_relaxed) : 0.0f;
+        // evolution clock
+        if (!on || p[gp(s, P_GA_FREEZE)] >= 0.5f) { genLastDiv_[s] = -1; continue; }
+        const int clock = (int)p[gp(s, P_GA_CLOCK)];
+        if (clock == gen::CK_FREE)
+        {
+            genFreeAcc_[s] += (double)p[gp(s, P_GA_RATE)] * (double)dt;
+            int k = 0;
+            while (genFreeAcc_[s] >= 1.0 && k < 4) { genFreeAcc_[s] -= 1.0; genTicks_[s].fetch_add(1, std::memory_order_relaxed); ++k; }
+            if (genFreeAcc_[s] > 4.0) genFreeAcc_[s] = 0.0;
+        }
+        else if (clock == gen::CK_TEMPO)
+        {
+            const double div = syncDivBeats((int)p[gp(s, P_GA_DIV)]);
+            const long long k = div > 0.0 ? (long long)std::floor(ownBeats_ / div) : 0;
+            if (genLastDiv_[s] >= 0 && k != genLastDiv_[s]) genTicks_[s].fetch_add(1, std::memory_order_relaxed);
+            genLastDiv_[s] = k;
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------- service
+
+void Engine::serviceGenetics()
+{
+    for (int s = 0; s < kNumTableSlots; ++s)
+    {
+        GenSlot& g = *gen_[s];
+        const bool on = params_.getBool(gp(s, P_GA_ON));
+        if (!on)
+        {
+            if (g.active)
+            {
+                if (!source_[s] || pushTableLocked(s, source_[s], false)) { g.active = false; g.havePushed = false; g.key = 0; }
+            }
+            genActive_[s].store(false, std::memory_order_relaxed);
+            g.ticksSeen = genTicks_[s].load(std::memory_order_relaxed);
+            genCmd_[s].store(0, std::memory_order_relaxed);
+            continue;
+        }
+        if (!source_[s]) continue;
+
+        // ---- settings (the modulatable ones as the newest voice hears them) ----
+        auto live = [&](int idx) { return paramDef(idx).toPlain(liveNormalised(idx)); };
+        const int o = s == 0 ? 0 : (P_B_ON - P_A_ON);
+        const float posA = params_.get(P_A_POS + o);
+        const int parentB = params_.getInt(gp(s, P_GA_PARENT));
+        const int xmode = params_.getInt(gp(s, P_GA_XMODE));
+        const float xamt = live(gp(s, P_GA_XAMT));
+        const int split = params_.getInt(gp(s, P_GA_SPLIT));
+        const uint32_t seed = (uint32_t)std::max(1, params_.getInt(gp(s, P_GA_SEED)));
+        const int other = 1 - s;
+        const float posOther = params_.get(P_A_POS + (other == 0 ? 0 : (P_B_ON - P_A_ON)));
+
+        // ---- parents -> ancestor (only when something they depend on changed) ----
+        uint64_t key = 14695981039346656037ull;
+        key = fnv(key, (uint64_t)(uintptr_t)source_[s].get());
+        key = fnv(key, (uint64_t)std::lround(posA * 512.0f));
+        key = fnv(key, (uint64_t)parentB);
+        if (parentB == gen::PB_OTHER_OSC)
+        {
+            key = fnv(key, (uint64_t)(uintptr_t)source_[other].get());
+            key = fnv(key, (uint64_t)std::lround(posOther * 512.0f));
+        }
+        key = fnv(key, (uint64_t)xmode);
+        key = fnv(key, (uint64_t)std::lround(xamt * 200.0f));
+        key = fnv(key, (uint64_t)split);
+        key = fnv(key, (uint64_t)seed);
+        const bool first = !g.active;
+        if (key != g.key || first)
+        {
+            std::vector<float> cyc((size_t)gen::kCycle);
+            gen::Genome A, B, child;
+            cycleAt(*source_[s], posA, cyc.data());
+            gen::analyse(cyc.data(), A);
+            bool haveB = true;
+            switch (parentB)
+            {
+                case gen::PB_NONE: haveB = false; break;
+                case gen::PB_OTHER_OSC:
+                    if (source_[other]) { cycleAt(*source_[other], posOther, cyc.data()); gen::analyse(cyc.data(), B); }
+                    else haveB = false;
+                    break;
+                case gen::PB_TABLE_END: cycleAt(*source_[s], 1.0f, cyc.data()); gen::analyse(cyc.data(), B); break;
+                default: gen::builtinParent(parentB, B); break;
+            }
+            if (haveB)
+            {
+                gen::Rng xr(seed * 7919u + 11u);
+                gen::crossover(A, B, xmode, xamt, split, xr, child);
+            }
+            else child = A;
+            // fixed gain for this ancestor: its cycle peaks where a loaded table would (1.0)
+            gen::reconstruct(child, cyc.data());
+            g.gain = 1.0f / std::max(0.05f, peakOf(cyc.data(), gen::kCycle));
+
+            if (g.pendingRestore)
+            {
+                g.org.setSeed(seed);
+                g.org.setAncestor(child, false);
+                g.org.restore(g.rAnc, g.rCur, g.rRng);
+                g.pendingRestore = false;
+            }
+            else if (first || seed != g.seed)
+            {
+                g.org.setSeed(seed);
+                g.org.setAncestor(child, false);
+            }
+            else
+            {
+                g.org.setAncestor(child, true);
+                if (g.org.generation() == 0) g.org.reset();   // nothing evolved yet: follow the parents directly
+            }
+            g.seed = seed;
+            g.key = key;
+            g.dirty = true;
+            if (first)
+            {
+                g.active = true;
+                g.havePushed = false;
+                g.ticksSeen = genTicks_[s].load(std::memory_order_relaxed);
+                genSettled_[s].store(true, std::memory_order_release);
+            }
+        }
+
+        // ---- commands and evolution ----
+        gen::MutateOptions mo;
+        mo.depth = live(gp(s, P_GA_EVOLVE));
+        mo.type = params_.getInt(gp(s, P_GA_TYPE));
+        mo.stability = live(gp(s, P_GA_STAB));
+        mo.lock = gen::lockHarmonics(params_.getInt(gp(s, P_GA_LOCK)));
+        const bool autoCap = params_.getBool(gp(s, P_GA_AUTOCAP));
+        auto capture = [&]() {
+            if ((int)(g.capture.size() / gen::kCycle) >= gen::kMaxCapture) return;
+            const size_t at = g.capture.size();
+            g.capture.resize(at + gen::kCycle);
+            gen::reconstruct(g.org.current(), g.capture.data() + at);
+            for (int i = 0; i < gen::kCycle; ++i) g.capture[at + (size_t)i] *= g.gain;
+        };
+        const int cmd = genCmd_[s].exchange(0, std::memory_order_acq_rel);
+        if (cmd & GC_RESET) { g.org.reset(); g.dirty = true; }
+        if (cmd & GC_BACK) { if (g.org.back()) g.dirty = true; }
+        if (cmd & GC_STEP) { g.org.step(mo); g.dirty = true; if (autoCap) capture(); }
+        if (cmd & GC_CLEAR_CAPTURE) g.capture.clear();
+        if (cmd & GC_CAPTURE) capture();
+
+        const uint32_t ticks = genTicks_[s].load(std::memory_order_relaxed);
+        const bool frozen = params_.getBool(gp(s, P_GA_FREEZE));
+        const int maxGen = params_.getInt(gp(s, P_GA_MAXGEN));
+        if (ticks != g.ticksSeen)
+        {
+            if (frozen || (maxGen > 0 && g.org.generation() >= maxGen)) g.ticksSeen = ticks;
+            else if (!g.dirty && genSettled_[s].load(std::memory_order_acquire))
+            {
+                g.org.step(mo);
+                g.ticksSeen = ticks;   // ticks that came in during the crossfade merge into this generation
+                g.dirty = true;
+                if (autoCap) capture();
+            }
+        }
+
+        // ---- hand the new generation to the audio thread ----
+        if (g.dirty)
+        {
+            std::vector<float> frames((size_t)(2 * gen::kCycle));
+            const gen::Genome& cur = g.org.current();
+            gen::reconstruct(g.havePushed ? g.pushed : cur, frames.data());
+            gen::reconstruct(cur, frames.data() + gen::kCycle);
+            for (int f = 0; f < 2; ++f)
+            {
+                float* c = frames.data() + f * gen::kCycle;
+                // a generation whose phases pile up is limited (deterministically, so both tables agree)
+                const float pk = peakOf(c, gen::kCycle) * g.gain;
+                const float k = pk > 1.5f ? g.gain * 1.5f / pk : g.gain;
+                for (int i = 0; i < gen::kCycle; ++i) c[i] *= k;
+            }
+            auto table = Wavetable::fromFrames(frames.data(), 2, gen::kCycle, s == 0 ? "Genetic A" : "Genetic B", false);
+            if (table && pushTableLocked(s, table, true))
+            {
+                g.pushed = cur;
+                g.havePushed = true;
+                g.dirty = false;
+                genSettled_[s].store(false, std::memory_order_release);
+            }
+        }
+        genActive_[s].store(true, std::memory_order_relaxed);
+        genGeneration_[s].store(g.org.generation(), std::memory_order_relaxed);
+        genStepDist_[s].store(g.org.lastDistance(), std::memory_order_relaxed);
+        genDriftNow_[s].store(g.org.drift(), std::memory_order_relaxed);
+        genLastType_[s].store(g.org.lastType(), std::memory_order_relaxed);
+        genCaptured_[s].store((int)(g.capture.size() / gen::kCycle), std::memory_order_relaxed);
+    }
+}
+
+} // namespace helix
