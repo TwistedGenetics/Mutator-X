@@ -23,6 +23,7 @@
 #include "helix/SpscQueue.h"
 #include "helix/Splice.h"
 #include "helix/Mitosis.h"
+#include "helix/MutatorKit.h"
 #include "helix/Voice.h"
 #include "helix/Wavetable.h"
 #include <atomic>
@@ -278,8 +279,8 @@ private:
 
     // ---- mutator clocks (audio thread): one per mutator, 0 = Genetic A, 1 = Genetic B, 2 = Splice ----
     struct MutClock { double acc = 0.0; long long lastDiv = -1; int evN = 0; gen::Rng rng{0x5EED}; };
-    static constexpr int kNumMutators = 4;         // Genetic A, Genetic B, Splice, Mitosis
     MutClock mclk_[kNumMutators];
+    std::atomic<uint32_t> mutTicks_[kNumMutators] = {};   // generation ticks for the mutators after Genetic (MutatorId)
     int evNoteOn_ = 0, evNoteOff_ = 0, evNewNote_ = 0, keysDown_ = 0;
     bool keyDown_[128] = {};
     float lastLfoPh_ = 0.0f;
@@ -298,14 +299,8 @@ private:
     uint32_t spTicksSeen_ = 0;
     int spSlicesSeen_ = -1;
     uint32_t spSeedSeen_ = 0;
-    std::atomic<uint32_t> spTicks_{0};
     std::atomic<int> spCmd_{0};
-    // triple buffer: the service writes spBuf_[spBack_], publishes by swapping with the middle; the audio
-    // thread takes the middle when it is fresh
-    splice::Pattern spBuf_[3];
-    int spBack_ = 0, spFront_ = 2;
-    std::atomic<int> spMiddle_{1 | 0};               // index | (fresh << 2)
-    void publishPattern(const splice::Pattern& p);
+    Handover<splice::Pattern> spHand_;
     // audio side
     splice::Pattern spCur_, spPrev_;
     float spXf_ = 1.0f;
@@ -316,12 +311,8 @@ private:
     mitosis::Cells cells_;
     bool mtActive_ = false;
     uint32_t mtTicksSeen_ = 0, mtSeedSeen_ = 0;
-    std::atomic<uint32_t> mtTicks_{0};
     std::atomic<int> mtCmd_{0};
-    mitosis::Colony mtBuf_[3];
-    int mtBack_ = 0, mtFront_ = 2;
-    std::atomic<int> mtMiddle_{1};
-    void publishColony(const mitosis::Colony& c);
+    Handover<mitosis::Colony> mtHand_;
     bool rpMitosisDirty_ = false;
     mitosis::Colony mtGoal_;                        // audio side: where the cells glide to
     std::atomic<float> mtShown_[3 * mitosis::kMaxCells];   // the gliding cells, for displays
@@ -347,7 +338,7 @@ private:
     bool rpOn_ = false, rpArmed_ = false, rpPlaying_ = false;
     std::unique_ptr<ReplayTake> rpRec_, rpData_, rpBuf_, rpLast_;
     MutSnap rpLive_[kNumMutators];
-    int rpCi_[kNumMutators] = {-1, -1, -1, -1}, rpIx_[kNumMutators] = {0, 0, 0, 0};
+    int rpCi_[kNumMutators] = {}, rpIx_[kNumMutators] = {};
     double rpPt_ = 0.0, rpPos_ = 0.0, rpLastNow_ = 0.0;
     uint32_t rpSerialSeen_ = 0;
     bool rpHeldSeen_ = false;

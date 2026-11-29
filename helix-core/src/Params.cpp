@@ -92,6 +92,18 @@ const std::vector<std::string> rpSync = {"Off", "1/16", "1/8", "1/4", "1/2", "1 
 const std::vector<std::string> rpUntil = {"Key Up", "Press Again"};
 const std::vector<std::string> mitCells = {"2", "4", "8"};
 const std::vector<std::string> mitStyle = {"Mixed", "Divide", "Drift", "Pulse", "Scatter"};
+const std::vector<std::string> virMode = {"Symbiotic", "Parasitic", "Formant", "Resonant", "Subharmonic", "Magnetic", "Dormant",
+                                          "Pulse", "Phase", "Adaptive", "Decaying", "Aggressive"};
+const std::vector<std::string> virDna = {"Other Osc", "Hollow", "Bell", "Vocal", "Glass", "Growl", "Random"};
+const std::vector<std::string> virCourse = {"Each Note", "Steady", "Waves", "Relapse"};
+const std::vector<std::string> sporeSource = {"Osc A", "Osc B", "Whole Voice"};
+const std::vector<std::string> sporeStyle = {"Mixed", "Cloud", "Shimmer", "Stutter", "Scatter", "Sub", "Glitch"};
+const std::vector<std::string> sporeSync = {"Free", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"};
+const std::vector<std::string> sporeWindow = {"Soft", "Pluck", "Swell", "Flat"};
+const std::vector<std::string> sporeChord = {"Off", "Major", "Minor", "Sus", "Penta", "7th"};
+const std::vector<std::string> swarmVoices = {"2", "3", "4", "6", "8"};
+const std::vector<std::string> swarmStyle = {"Mixed", "Cluster", "Chord", "Harmonic", "Bell", "Chaos", "Drone"};
+const std::vector<std::string> swarmScale = {"Free", "Major", "Minor", "Penta", "Oct + 5th"};
 extern const std::vector<std::string> modDest;
 } // namespace choices
 

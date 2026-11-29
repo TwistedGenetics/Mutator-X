@@ -85,19 +85,12 @@ SpliceInfo Engine::spliceInfo() const
     return i;
 }
 
-void Engine::publishPattern(const splice::Pattern& p)
-{
-    spBuf_[spBack_] = p;
-    const int old = spMiddle_.exchange(spBack_ | 4, std::memory_order_acq_rel);
-    spBack_ = old & 3;
-}
-
 void Engine::serviceSplice()
 {
     const bool on = params_.getBool(P_SP_ON);
     const int slices = splice::kSlices[std::max(0, std::min(splice::kNumSliceChoices - 1, params_.getInt(P_SP_SLICES)))];
     const uint32_t seed = (uint32_t)std::max(1, params_.getInt(P_SP_SEED));
-    const uint32_t ticks = spTicks_.load(std::memory_order_relaxed);
+    const uint32_t ticks = mutTicks_[MUT_SPLICE].load(std::memory_order_relaxed);
     if (!on)
     {
         spActive_ = false;
@@ -126,22 +119,22 @@ void Engine::serviceSplice()
     const int cmd = spCmd_.exchange(0, std::memory_order_acq_rel);
     if (cmd & SC_RESET) { splicer_.reset(); dirty = true; }
     if (cmd & SC_BACK) { if (splicer_.back()) dirty = true; }
-    if (cmd & SC_STEP) { splicer_.step(o); dirty = true; mutatorStepped(2); }
+    if (cmd & SC_STEP) { splicer_.step(o); dirty = true; mutatorStepped(MUT_SPLICE); }
     if (ticks != spTicksSeen_)
     {
         const uint32_t n = std::min<uint32_t>(4, ticks - spTicksSeen_);
         spTicksSeen_ = ticks;
-        if (replayOwns(2))
+        if (replayOwns(MUT_SPLICE))
         {
-            if (params_.getInt(P_RP_TIMING) == 1 && gateHeldA_.load(std::memory_order_relaxed) > 0) { replayAdvance(2); dirty = true; }
+            if (params_.getInt(P_RP_TIMING) == 1 && gateHeldA_.load(std::memory_order_relaxed) > 0) { replayAdvance(MUT_SPLICE); dirty = true; }
         }
         else if (!params_.getBool(P_SP_FREEZE))
         {
-            for (uint32_t i = 0; i < n; ++i) { splicer_.step(o); mutatorStepped(2); }
+            for (uint32_t i = 0; i < n; ++i) { splicer_.step(o); mutatorStepped(MUT_SPLICE); }
             dirty = true;
         }
     }
-    if (dirty || rpSpliceDirty_) { publishPattern(splicer_.pattern()); rpSpliceDirty_ = false; }
+    if (dirty || rpSpliceDirty_) { spHand_.publish(splicer_.pattern()); rpSpliceDirty_ = false; }
 }
 
 // ---------------------------------------------------------------------------------------------- mitosis
@@ -166,21 +159,14 @@ MitosisInfo Engine::mitosisInfo() const
     return i;
 }
 
-void Engine::publishColony(const mitosis::Colony& c)
-{
-    mtBuf_[mtBack_] = c;
-    const int old = mtMiddle_.exchange(mtBack_ | 4, std::memory_order_acq_rel);
-    mtBack_ = old & 3;
-}
-
 void Engine::serviceMitosis()
 {
     const bool on = params_.getBool(P_MT_ON);
     const uint32_t seed = (uint32_t)std::max(1, params_.getInt(P_MT_SEED));
-    const uint32_t ticks = mtTicks_.load(std::memory_order_relaxed);
+    const uint32_t ticks = mutTicks_[MUT_MITOSIS].load(std::memory_order_relaxed);
     if (!on)
     {
-        if (mtActive_) { cells_.reset(); publishColony(cells_.colony()); }
+        if (mtActive_) { cells_.reset(); mtHand_.publish(cells_.colony()); }
         mtActive_ = false;
         mtTicksSeen_ = ticks;
         mtCmd_.store(0, std::memory_order_relaxed);
@@ -208,22 +194,22 @@ void Engine::serviceMitosis()
     const int cmd = mtCmd_.exchange(0, std::memory_order_acq_rel);
     if (cmd & MC_RESET) { cells_.reset(); dirty = true; }
     if (cmd & MC_BACK) { if (cells_.back()) dirty = true; }
-    if (cmd & MC_STEP) { cells_.step(o); dirty = true; mutatorStepped(3); }
+    if (cmd & MC_STEP) { cells_.step(o); dirty = true; mutatorStepped(MUT_MITOSIS); }
     if (ticks != mtTicksSeen_)
     {
         const uint32_t n = std::min<uint32_t>(4, ticks - mtTicksSeen_);
         mtTicksSeen_ = ticks;
-        if (replayOwns(3))
+        if (replayOwns(MUT_MITOSIS))
         {
-            if (params_.getInt(P_RP_TIMING) == 1 && gateHeldA_.load(std::memory_order_relaxed) > 0) { replayAdvance(3); dirty = true; }
+            if (params_.getInt(P_RP_TIMING) == 1 && gateHeldA_.load(std::memory_order_relaxed) > 0) { replayAdvance(MUT_MITOSIS); dirty = true; }
         }
         else if (!params_.getBool(P_MT_FREEZE))
         {
-            for (uint32_t i = 0; i < n; ++i) { cells_.step(o); mutatorStepped(3); }
+            for (uint32_t i = 0; i < n; ++i) { cells_.step(o); mutatorStepped(MUT_MITOSIS); }
             dirty = true;
         }
     }
-    if (dirty || rpMitosisDirty_) { publishColony(cells_.colony()); rpMitosisDirty_ = false; }
+    if (dirty || rpMitosisDirty_) { mtHand_.publish(cells_.colony()); rpMitosisDirty_ = false; }
 }
 
 // ----------------------------------------------------------------------------------------------- replay
@@ -248,7 +234,7 @@ ReplayInfo Engine::replayInfo() const
 bool Engine::mutatorOn(int m) const
 {
     if (m < 2) return params_.getBool(gpi(m, P_GA_ON)) && gen_[m]->active;
-    if (m == 2) return params_.getBool(P_SP_ON) && spActive_;
+    if (m == MUT_SPLICE) return params_.getBool(P_SP_ON) && spActive_;
     return params_.getBool(P_MT_ON) && mtActive_;
 }
 
@@ -263,7 +249,7 @@ Engine::MutSnap Engine::snapMutator(int m) const
         s.cur = o.current();
         s.rng = o.rngState();
     }
-    else if (m == 2) s.sp = splicer_.state();
+    else if (m == MUT_SPLICE) s.sp = splicer_.state();
     else s.mt = cells_.state();
     return s;
 }
@@ -277,7 +263,7 @@ void Engine::loadMutator(int m, const MutSnap& s)
         g.org.restore(s.anc, s.cur, s.rng);
         g.dirty = true;
     }
-    else if (m == 2) { splicer_.load(s.sp); rpSpliceDirty_ = true; }
+    else if (m == MUT_SPLICE) { splicer_.load(s.sp); rpSpliceDirty_ = true; }
     else { cells_.load(s.mt); rpMitosisDirty_ = true; }
 }
 

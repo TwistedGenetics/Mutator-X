@@ -196,25 +196,30 @@ void Engine::geneticClock(int n)
         if (t > 0) genTicks_[s].fetch_add((uint32_t)t, std::memory_order_relaxed);
     }
 
-    // ---- splice: its clock, and the pattern hand-over with a glide from the previous pattern ----
+    // ---- the other mutators' clocks: one routine for all of them (MutatorKit's table) ----
     const float* p = ctx_.p;
-    if (p[P_SP_ON] >= 0.5f && p[P_SP_FREEZE] < 0.5f)
+    for (int m = MUT_SPLICE; m < kNumMutators; ++m)
     {
-        const int t = mutClockTicks(2, (int)p[P_SP_CLOCK], p[P_SP_RATE], (int)p[P_SP_DIV], (int)p[P_SP_EVERY], p[P_SP_CHANCE], dt);
-        if (t > 0) spTicks_.fetch_add((uint32_t)t, std::memory_order_relaxed);
+        const MutClockParams& c = mutClockParams(m);
+        if (p[c.on] >= 0.5f && p[c.freeze] < 0.5f)
+        {
+            const int t = mutClockTicks(m, (int)p[c.clock], p[c.rate], (int)p[c.div], (int)p[c.every], p[c.chance], dt);
+            if (t > 0) mutTicks_[m].fetch_add((uint32_t)t, std::memory_order_relaxed);
+        }
+        else mclk_[m].lastDiv = -1;
     }
-    else mclk_[2].lastDiv = -1;
-    if (spMiddle_.load(std::memory_order_acquire) & 4)
+
+    // ---- splice: the pattern hand-over with a glide from the previous pattern ----
+    splice::Pattern fresh;
+    if (spHand_.take(fresh))
     {
-        const int old = spMiddle_.exchange(spFront_, std::memory_order_acq_rel);
-        spFront_ = old & 3;
         if (spHave_)
         {
             spPrev_ = spCur_;   // (mid-glide the new glide starts from the newer pattern, as on the module)
             spXf_ = 0.0f;
         }
-        else { spPrev_ = spBuf_[spFront_]; spXf_ = 1.0f; }
-        spCur_ = spBuf_[spFront_];
+        else { spPrev_ = fresh; spXf_ = 1.0f; }
+        spCur_ = fresh;
         spHave_ = true;
     }
     const bool spOn = p[P_SP_ON] >= 0.5f && spHave_;
@@ -226,19 +231,8 @@ void Engine::geneticClock(int n)
     ctx_.spXf1 = spXf_;
     if (!spOn) spHave_ = spHave_ && p[P_SP_ON] >= 0.5f;
 
-    // ---- mitosis: its clock, the new colony, and every cell gliding to its new place ----
-    if (p[P_MT_ON] >= 0.5f && p[P_MT_FREEZE] < 0.5f)
-    {
-        const int t = mutClockTicks(3, (int)p[P_MT_CLOCK], p[P_MT_RATE], (int)p[P_MT_DIV], (int)p[P_MT_EVERY], p[P_MT_CHANCE], dt);
-        if (t > 0) mtTicks_.fetch_add((uint32_t)t, std::memory_order_relaxed);
-    }
-    else mclk_[3].lastDiv = -1;
-    if (mtMiddle_.load(std::memory_order_acquire) & 4)
-    {
-        const int old = mtMiddle_.exchange(mtFront_, std::memory_order_acq_rel);
-        mtFront_ = old & 3;
-        mtGoal_ = mtBuf_[mtFront_];
-    }
+    // ---- mitosis: the new colony, and every cell gliding to its new place ----
+    mtHand_.take(mtGoal_);
     {
         mitosis::Colony& c = ctx_.mtCells;
         // MUTATOR: per sample k = 1 - exp(-1 / (glide * sr * 0.33)); here once per block
