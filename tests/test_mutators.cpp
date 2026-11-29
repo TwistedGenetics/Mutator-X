@@ -7,6 +7,7 @@
 #include "helix/Splice.h"
 #include "helix/Mitosis.h"
 #include "helix/Swarm.h"
+#include "helix/Spores.h"
 #include <cmath>
 #include <atomic>
 #include <thread>
@@ -383,6 +384,58 @@ int main()
         CHECK(same, "swarm render not deterministic");
     }
 
+    // ---------------------------------------------------------------- spores rules
+    {
+        spores::Spores sp(4);
+        spores::Knobs kn;
+        const spores::Grains g0 = sp.grains(kn);
+        CHECK(g0.size > 0.01f && g0.size < 0.9f && g0.density > 1.0f && g0.density <= 120.0f, "grains out of range");
+        spores::Options o; o.style = spores::ST_SHIMMER;
+        sp.step(o);
+        CHECK(sp.grains(kn).pitchSet == spores::PS_SHIMMER && sp.lastStyle() == spores::ST_SHIMMER, "shimmer genes");
+        kn.pitch = 0.0f;
+        CHECK(sp.grains(kn).pitchSet == 0, "Pitch 0 = no pitched grains");
+        spores::Spores a(8), b(8);
+        spores::Options m; m.wild = 0.7f;
+        for (int k = 0; k < 15; ++k) { a.step(m); b.step(m); }
+        CHECK(a.state().g.ks == b.state().g.ks && a.state().g.ps == b.state().g.ps, "spores not deterministic");
+        CHECK(a.back() && a.generation() == 14, "spores back");
+    }
+
+    // ---------------------------------------------------------------- spores in the engine (both sources)
+    for (int src : {0, 2})
+    {
+        auto render = [src](bool so) {
+            Engine e;
+            e.prepare(44100.0, 256);
+            e.setRealtime(false);
+            e.params().set(P_SO_ON, so ? 1.0f : 0.0f);
+            e.params().set(P_SO_SOURCE, (float)src);
+            e.params().set(P_SO_TAIL, 0.6f);
+            e.params().set(P_SO_FEEDBACK, 0.4f);
+            std::vector<float> L, R, l(256), r(256);
+            Transport tr = transport();
+            MidiMsg mo = on(48), mf = off(48);
+            for (int b = 0; b < 300; ++b)
+            {
+                const bool ev = b == 2 || b == 120;
+                e.process(l.data(), r.data(), 256, b == 2 ? &mo : b == 120 ? &mf : nullptr, ev ? 1 : 0, tr);
+                e.collectGarbage();
+                L.insert(L.end(), l.begin(), l.end()); R.insert(R.end(), r.begin(), r.end());
+            }
+            return std::make_tuple(L, R, e.sporesInfo());
+        };
+        auto [l0, r0, i0] = render(false);
+        auto [l1, r1, i1] = render(true);
+        auto [l2, r2, i2] = render(true);
+        CHECK(i1.active && i1.generation >= 1, "spores engine active %d gen %d", i1.active, i1.generation);
+        double diff = 0, side = 0;
+        for (size_t i = 0; i < l1.size(); ++i) { diff += std::fabs(l1[i] - l0[i]); side += std::fabs(l1[i] - r1[i]); }
+        CHECK(diff > 1.0 && side > 0.5, "spores (source %d) changed nothing: diff %g side %g", src, diff, side);
+        for (float x : l1) CHECK(std::isfinite(x) && std::fabs(x) < 4.0f, "spores output bad");
+        CHECK(l1 == l2, "spores render not deterministic");
+    }
+
     // ---------------------------------------------------------------- threads: audio + a UI / worker thread
     {
         Engine e;
@@ -398,6 +451,9 @@ int main()
         e.params().set(P_MT_ON, 1.0f);
         e.params().set(P_MT_CLOCK, (float)gen::CK_FREE);
         e.params().set(P_MT_RATE, 20.0f);
+        for (int m : {(int)P_SO_ON, (int)P_SW_ON}) e.params().set(m, 1.0f);
+        e.params().set(P_SO_CLOCK, (float)gen::CK_FREE); e.params().set(P_SO_RATE, 20.0f);
+        e.params().set(P_SW_CLOCK, (float)gen::CK_FREE); e.params().set(P_SW_RATE, 20.0f);
         std::atomic<bool> stop{false};
         std::thread ui([&] {
             int k = 0;
@@ -406,6 +462,9 @@ int main()
                 e.collectGarbage();
                 (void)e.spliceInfo(); (void)e.replayInfo(); (void)e.lightMonitor(); (void)e.mitosisInfo();
                 if (k % 11 == 0) e.mitosisCommand(MC_STEP);
+                (void)e.swarmInfo(); (void)e.sporesInfo();
+                if (k % 9 == 0) e.mutatorCommand(MUT_SWARM, MCMD_STEP);
+                if (k % 10 == 0) e.mutatorCommand(MUT_SPORES, MCMD_STEP);
                 if (++k % 7 == 0) e.spliceCommand(SC_STEP);
                 if (k % 50 == 0) e.replayCommand(RC_LOCK);
                 if (k % 13 == 0) e.params().set(P_SP_SLICES, (float)(k % 5));

@@ -226,6 +226,7 @@ MutatorInfo Engine::mutatorInfo(int m) const
     switch (m)
     {
         case MUT_SWARM: i.active = swActive_; i.generation = swarm_.generation(); i.lastStyle = swarm_.lastStyle(); break;
+        case MUT_SPORES: i.active = soActive_; i.generation = spores_.generation(); i.lastStyle = spores_.lastStyle(); break;
         default: break;
     }
     return i;
@@ -305,6 +306,120 @@ void Engine::serviceSwarm()
     if (dirty || rpSwarmDirty_) { swHand_.publish(swarm_.voices(kn)); rpSwarmDirty_ = false; }
 }
 
+// ----------------------------------------------------------------------------------------------- spores
+
+static spores::Knobs sporeKnobs(const ParamStore& p)
+{
+    spores::Knobs k;
+    k.size = p.get(P_SO_SIZE); k.density = p.get(P_SO_DENSITY); k.scatter = p.get(P_SO_SCATTER);
+    k.pitch = p.get(P_SO_PITCH); k.width = p.get(P_SO_WIDTH); k.reverse = p.get(P_SO_REVERSE);
+    return k;
+}
+
+SporesInfo Engine::sporesInfo() const
+{
+    std::lock_guard<std::recursive_mutex> lk(nrt_);
+    SporesInfo i;
+    static_cast<MutatorInfo&>(i) = mutatorInfo(MUT_SPORES);
+    i.grains = spores_.grains(sporeKnobs(params_));
+    return i;
+}
+
+void Engine::serviceSpores()
+{
+    const bool on = params_.getBool(P_SO_ON);
+    const uint32_t seed = (uint32_t)std::max(1, params_.getInt(P_SO_SEED));
+    const uint32_t ticks = mutTicks_[MUT_SPORES].load(std::memory_order_relaxed);
+    if (!on)
+    {
+        soActive_ = false;
+        soTicksSeen_ = ticks;
+        mutCmd_[MUT_SPORES].store(0, std::memory_order_relaxed);
+        return;
+    }
+    bool dirty = false;
+    if (!soActive_ || seed != soSeedSeen_)
+    {
+        spores_.setSeed(seed);
+        spores_.reset();
+        soSeedSeen_ = seed;
+        dirty = true;
+        if (!soActive_) soTicksSeen_ = ticks;
+        soActive_ = true;
+    }
+    const gen::Intensity k = gen::intensity(params_.getInt(P_MUT_INT));
+    spores::Options o;
+    o.style = params_.getInt(P_SO_STYLE);
+    o.pitch = params_.get(P_SO_PITCH);
+    o.var = std::min(1.0f, params_.get(P_SO_VAR) * k.d);
+    o.wild = k.w;
+    const int cmd = mutCmd_[MUT_SPORES].exchange(0, std::memory_order_acq_rel);
+    if (cmd & MCMD_RESET) { spores_.reset(); dirty = true; }
+    if (cmd & MCMD_BACK) { if (spores_.back()) dirty = true; }
+    if (cmd & MCMD_STEP) { spores_.step(o); dirty = true; mutatorStepped(MUT_SPORES); }
+    if (ticks != soTicksSeen_)
+    {
+        const uint32_t n = std::min<uint32_t>(4, ticks - soTicksSeen_);
+        soTicksSeen_ = ticks;
+        if (replayOwns(MUT_SPORES))
+        {
+            if (params_.getInt(P_RP_TIMING) == 1 && gateHeldA_.load(std::memory_order_relaxed) > 0) { replayAdvance(MUT_SPORES); dirty = true; }
+        }
+        else if (!params_.getBool(P_SO_FREEZE))
+        {
+            for (uint32_t i = 0; i < n; ++i) { spores_.step(o); mutatorStepped(MUT_SPORES); }
+            dirty = true;
+        }
+    }
+    const spores::Knobs kn = sporeKnobs(params_);
+    uint64_t key = 1469598103934665603ull;
+    for (float v : {kn.size, kn.density, kn.scatter, kn.pitch, kn.width, kn.reverse}) key = (key ^ (uint64_t)std::lround(v * 4096.0f)) * 1099511628211ull;
+    if (key != soKnobKey_) { soKnobKey_ = key; dirty = true; }
+    if (dirty || rpSporesDirty_) { soHand_.publish(spores_.grains(kn)); rpSporesDirty_ = false; }
+}
+
+// The cloud (audio thread, after the voices): fed by the voices' bus (Source = Osc A / B) or by the voices
+// themselves (Whole Voice); added on top, it rings on after the note with Tail and Feedback.
+void Engine::runSpores(float* l, float* r, int n)
+{
+    soHand_.take(soGrains_);
+    const float* p = ctx_.p;
+    if (p[P_SO_ON] < 0.5f || !cloud_.ready()) return;
+    spores::CloudSettings s;
+    s.mix = p[P_SO_MIX];
+    s.sync = (int)p[P_SO_SYNC];
+    s.dormant = p[P_SO_DORMANT] >= 0.5f;
+    s.window = (int)p[P_SO_WINDOW];
+    s.spray = p[P_SO_SPRAY]; s.position = p[P_SO_POSITION]; s.scan = p[P_SO_SCAN]; s.tone = p[P_SO_TONE];
+    s.lofi = p[P_SO_LOFI]; s.duck = p[P_SO_DUCK]; s.feedback = p[P_SO_FEEDBACK]; s.smooth = p[P_SO_SMOOTH]; s.tail = p[P_SO_TAIL];
+    s.chord = (int)p[P_SO_CHORD];
+    s.fxPlace = (int)p[P_SO_SOURCE] == 2;
+    s.bpm = (float)ctx_.bpm;
+    // the newest voice: its pitch (pitch-synchronous grains) and the loudest amp envelope (the cloud's release)
+    const Voice* newest = nullptr;
+    float env = 0.0f;
+    for (const Voice& v : voices_) if (v.active()) { env = std::max(env, v.level()); if (!newest || v.age() > newest->age()) newest = &v; }
+    s.period = newest ? (float)sampleRate_ / std::max(20.0f, noteToHz((float)newest->note())) : 0.0f;
+    const bool gate = keysDown_ > 0;
+    const float m = std::max(0.0f, std::min(1.0f, s.mix));
+    for (int i = 0; i < n; ++i)
+    {
+        float cl, cr;
+        if (s.fxPlace)
+        {
+            cloud_.process((l[i] + r[i]) * 0.5f * 2.5f, gate, env, soGrains_, s, cl, cr);
+            l[i] = l[i] * (1.0f - m * 0.35f) + cl * m * 0.4f;
+            r[i] = r[i] * (1.0f - m * 0.35f) + cr * m * 0.4f;
+        }
+        else
+        {
+            cloud_.process(soBus_[(size_t)i], gate, env, soGrains_, s, cl, cr);
+            l[i] += cl * m * 0.5f;
+            r[i] += cr * m * 0.5f;
+        }
+    }
+}
+
 // ----------------------------------------------------------------------------------------------- replay
 
 void Engine::replayCommand(int commands) { rpCmd_.fetch_or(commands, std::memory_order_acq_rel); }
@@ -330,6 +445,7 @@ bool Engine::mutatorOn(int m) const
     if (m == MUT_SPLICE) return params_.getBool(P_SP_ON) && spActive_;
     if (m == MUT_MITOSIS) return params_.getBool(P_MT_ON) && mtActive_;
     if (m == MUT_SWARM) return params_.getBool(P_SW_ON) && swActive_;
+    if (m == MUT_SPORES) return params_.getBool(P_SO_ON) && soActive_;
     return false;
 }
 
@@ -347,6 +463,7 @@ Engine::MutSnap Engine::snapMutator(int m) const
     else if (m == MUT_SPLICE) s.sp = splicer_.state();
     else if (m == MUT_MITOSIS) s.mt = cells_.state();
     else if (m == MUT_SWARM) s.sw = swarm_.state();
+    else if (m == MUT_SPORES) s.so = spores_.state();
     return s;
 }
 
@@ -362,6 +479,7 @@ void Engine::loadMutator(int m, const MutSnap& s)
     else if (m == MUT_SPLICE) { splicer_.load(s.sp); rpSpliceDirty_ = true; }
     else if (m == MUT_MITOSIS) { cells_.load(s.mt); rpMitosisDirty_ = true; }
     else if (m == MUT_SWARM) { swarm_.load(s.sw); rpSwarmDirty_ = true; }
+    else if (m == MUT_SPORES) { spores_.load(s.so); rpSporesDirty_ = true; }
 }
 
 void Engine::mutatorStepped(int m)

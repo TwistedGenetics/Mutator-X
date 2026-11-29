@@ -44,6 +44,8 @@ void Engine::prepare(double sampleRate, int maxBlockSize)
     for (Voice& v : voices_) v.prepare((float)sampleRate);
     fx_.prepare((float)sampleRate);
     ott_.prepare(sampleRate);
+    cloud_.prepare(sampleRate);
+    soBus_.assign((size_t)kCtrlBlock, 0.0f);
     for (auto& sl : lib_) sl.prepare(sampleRate, kCtrlBlock);
     reset();
 }
@@ -55,6 +57,7 @@ void Engine::reset()
     for (auto& sl : lib_) sl.reset();
     for (auto& b : sgLp_) b.reset();
     ott_.reset();
+    cloud_.clear();
     for (auto& b : sgHp_) b.reset();
     pitchBend_ = modWheel_ = chanPressure_ = 0.0f;
     sustain_ = false;
@@ -91,6 +94,7 @@ void Engine::collectGarbage()
     serviceSplice();
     serviceMitosis();
     serviceSwarm();
+    serviceSpores();
     retireLocked();
 }
 
@@ -374,6 +378,12 @@ void Engine::handleMidi(const MidiMsg& m)
 
 void Engine::renderBlock(float* l, float* r, int n)
 {
+    // Spores: the voices send their target oscillator on this bus
+    const bool soOsc = ctx_.p[P_SO_ON] >= 0.5f && (int)ctx_.p[P_SO_SOURCE] < 2;
+    ctx_.soSource = soOsc ? (int)ctx_.p[P_SO_SOURCE] : -1;
+    ctx_.soMix = std::max(0.0f, std::min(1.0f, ctx_.p[P_SO_MIX]));
+    ctx_.soBus = soBus_.data();
+    if (soOsc) std::fill(soBus_.begin(), soBus_.begin() + n, 0.0f);
     int count = 0;
     for (int i = 0; i < kMaxVoices; ++i)
     {
@@ -385,6 +395,7 @@ void Engine::renderBlock(float* l, float* r, int n)
         ++count;
     }
     activeVoices_.store(count, std::memory_order_relaxed);
+    runSpores(l, r, n);
 }
 
 void Engine::runFx(float* l, float* r, int n)

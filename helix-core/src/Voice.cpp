@@ -451,6 +451,17 @@ void Voice::render(const EngineContext& ctx, float* l, float* r, int n)
         renderOsc(ctx, 1, bNeedsA ? prevM_[0] : nullptr, n);
         renderOsc(ctx, 0, oscM_[1], n);
     }
+    // SPORES: the target oscillator feeds the engine's grain cloud; Mix takes it out of the dry voice
+    if (ctx.soSource >= 0 && ctx.soBus)
+    {
+        const int s = ctx.soSource;
+        const float keep = 1.0f - ctx.soMix;
+        for (int i = 0; i < n; ++i)
+        {
+            ctx.soBus[i] += 0.5f * (oscL_[s][i] + oscR_[s][i]);
+            oscL_[s][i] *= keep; oscR_[s][i] *= keep;
+        }
+    }
     std::memcpy(prevM_[0], oscM_[0], sizeof(float) * (size_t)n);
     std::memcpy(prevM_[1], oscM_[1], sizeof(float) * (size_t)n);
 

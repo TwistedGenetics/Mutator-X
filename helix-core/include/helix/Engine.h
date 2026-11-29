@@ -25,6 +25,7 @@
 #include "helix/Mitosis.h"
 #include "helix/MutatorKit.h"
 #include "helix/Swarm.h"
+#include "helix/Spores.h"
 #include "helix/Voice.h"
 #include "helix/Wavetable.h"
 #include <atomic>
@@ -68,6 +69,10 @@ struct EngineContext
     // Swarm (MUTATOR X 0.4.0): which oscillator is a swarm (-1 = none), its voices as they glide
     int swTarget = -1;
     swarm::Voices swVoices;
+    // Spores: which oscillator feeds the cloud (-1 = none / whole voice), its mix, and the bus the voices send it on
+    int soSource = -1;
+    float soMix = 0.0f;
+    float* soBus = nullptr;
 };
 
 // Commands for the genetic oscillator (any thread; carried out by the next genetic service).
@@ -86,6 +91,7 @@ struct SpliceInfo
 enum MutatorCommand : int { MCMD_STEP = 1, MCMD_BACK = 2, MCMD_RESET = 4 };
 struct MutatorInfo { bool active = false; int generation = 0, lastStyle = 0; };
 struct SwarmInfo : MutatorInfo { swarm::Voices target, now; };
+struct SporesInfo : MutatorInfo { spores::Grains grains; int liveGrains = 0; };
 
 // Mitosis commands (any thread) and state (for displays)
 enum MitosisCommand : int { MC_STEP = 1, MC_BACK = 2, MC_RESET = 4 };
@@ -175,6 +181,7 @@ public:
     void mutatorCommand(int mutator, int commands);  // MutatorCommand bits for Virus / Spores / Swarm, any thread
     MutatorInfo mutatorInfo(int mutator) const;    // non-real-time
     SwarmInfo swarmInfo() const;                   // non-real-time
+    SporesInfo sporesInfo() const;                 // non-real-time
     void mitosisCommand(int commands);             // MitosisCommand bits, any thread
     MitosisInfo mitosisInfo() const;               // non-real-time
     void replayCommand(int commands);              // ReplayCommand bits, any thread
@@ -340,8 +347,20 @@ private:
     std::atomic<float> swShown_[4 * swarm::kMaxVoices];   // the gliding voices (ratio, level, pan, wave) for displays
     std::atomic<int> mutCmd_[kNumMutators] = {};
 
+    // ---- spores (genes non-real-time under nrt_; the cloud on the audio thread) ----
+    void serviceSpores();
+    void runSpores(float* l, float* r, int n);
+    spores::Spores spores_;
+    spores::Cloud cloud_;
+    bool soActive_ = false, rpSporesDirty_ = false;
+    uint32_t soTicksSeen_ = 0, soSeedSeen_ = 0;
+    uint64_t soKnobKey_ = 0;
+    Handover<spores::Grains> soHand_;
+    spores::Grains soGrains_;
+    std::vector<float> soBus_;
+
     // ---- replay (non-real-time side under nrt_) ----
-    struct MutSnap { bool used = false; gen::Genome anc, cur; uint32_t rng = 1; splice::State sp; mitosis::State mt; swarm::State sw; };
+    struct MutSnap { bool used = false; gen::Genome anc, cur; uint32_t rng = 1; splice::State sp; mitosis::State mt; swarm::State sw; spores::State so; };
     struct ReplayEvent { double t; int m; MutSnap s; };
     struct ReplayTake { MutSnap start[kNumMutators]; std::vector<ReplayEvent> ev; double len = 0.0; bool done = false; double t0 = 0.0; };
     void serviceReplay();
