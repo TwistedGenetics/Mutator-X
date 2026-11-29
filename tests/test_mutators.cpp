@@ -6,6 +6,7 @@
 #include "helix/Genetics.h"
 #include "helix/Splice.h"
 #include "helix/Mitosis.h"
+#include "helix/Swarm.h"
 #include <cmath>
 #include <atomic>
 #include <thread>
@@ -318,6 +319,68 @@ int main()
         bool same = l1.size() == l2.size();
         for (size_t i = 0; same && i < l1.size(); ++i) same = l1[i] == l2[i];
         CHECK(same, "mitosis render not deterministic");
+    }
+
+    // ---------------------------------------------------------------- swarm rules
+    {
+        swarm::Swarm w(3);
+        swarm::Knobs kn; kn.voices = 4; kn.span = 1.0f; kn.scale = swarm::SC_MAJOR; kn.wave = 0.3f;
+        swarm::Voices v = w.voices(kn);
+        CHECK(v.ratio[0] == 1.0f && v.level[0] == 1.0f, "voice 1 is the root");
+        CHECK(v.level[4] == 0.0f && v.level[7] == 0.0f, "only 4 voices sound");
+        for (int k = 1; k < 4; ++k)
+        {
+            const float semi = 12.0f * std::log2(v.ratio[k]);
+            const float rr = semi - 12.0f * std::floor(semi / 12.0f);
+            bool onScale = false;
+            for (float d : {0.0f, 2.0f, 4.0f, 5.0f, 7.0f, 9.0f, 11.0f, 12.0f}) if (std::fabs(rr - d) < 1e-3f) onScale = true;
+            CHECK(onScale, "voice %d off the major scale (%g)", k, rr);
+            CHECK(v.src[k] >= 0 && v.src[k] < 4, "source out of range");
+        }
+        swarm::Swarm a(5), b(5);
+        swarm::Options o; o.wild = 0.7f;
+        for (int k = 0; k < 20; ++k) { a.step(o); b.step(o); }
+        swarm::Knobs k8; k8.voices = 8;
+        const swarm::Voices va = a.voices(k8), vb = b.voices(k8);
+        bool same = true;
+        for (int k = 0; k < 8; ++k) same = same && va.ratio[k] == vb.ratio[k] && va.src[k] == vb.src[k] && va.pan[k] == vb.pan[k];
+        CHECK(same, "swarm not deterministic");
+        for (int k = 0; k < 8; ++k) CHECK(std::isfinite(va.ratio[k]) && va.ratio[k] > 0.0f && va.ratio[k] < 16.0f && std::fabs(va.pan[k]) <= 1.0f, "swarm voice out of range");
+        CHECK(a.back() && a.generation() == 19, "swarm back");
+    }
+
+    // ---------------------------------------------------------------- swarm in the engine
+    {
+        auto render = [](bool sw) {
+            Engine e;
+            e.prepare(44100.0, 256);
+            e.setRealtime(false);
+            e.params().set(P_SW_ON, sw ? 1.0f : 0.0f);
+            e.params().set(P_SW_CLOCK, (float)gen::CK_NOTE);
+            e.params().set(P_SW_GLIDE, 20.0f);
+            std::vector<float> L, R, l(256), r(256);
+            Transport tr = transport();
+            MidiMsg m = on(48);
+            for (int b = 0; b < 160; ++b)
+            {
+                e.process(l.data(), r.data(), 256, b == 2 ? &m : nullptr, b == 2 ? 1 : 0, tr);
+                e.collectGarbage();
+                L.insert(L.end(), l.begin(), l.end()); R.insert(R.end(), r.begin(), r.end());
+            }
+            return std::make_tuple(L, R, e.swarmInfo());
+        };
+        auto [l0, r0, i0] = render(false);
+        auto [l1, r1, i1] = render(true);
+        auto [l2, r2, i2] = render(true);
+        CHECK(!i0.active && i1.active && i1.generation == 1, "swarm engine: active %d gen %d", i1.active, i1.generation);
+        double side = 0, diff = 0;
+        for (size_t i = 0; i < l1.size(); ++i) { side += std::fabs(l1[i] - r1[i]); diff += std::fabs(l1[i] - l0[i]); }
+        CHECK(side > 1.0 && diff > 1.0, "swarm changed nothing (side %g diff %g)", side, diff);
+        for (float x : l1) CHECK(std::isfinite(x) && std::fabs(x) < 4.0f, "swarm output bad");
+        const double a = rms(l0, l0.size() / 2), b = rms(l1, l1.size() / 2);
+        CHECK(b > a * 0.3 && b < a * 3.0, "swarm level %g vs %g", b, a);
+        bool same = l1 == l2;
+        CHECK(same, "swarm render not deterministic");
     }
 
     // ---------------------------------------------------------------- threads: audio + a UI / worker thread

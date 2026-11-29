@@ -307,6 +307,14 @@ void Voice::renderOsc(const EngineContext& ctx, int s, const float* other, int n
         if (((int)p[P_MO_POS_TGT] & bit) && !genetic) { mod.posMod = mo_buf_; mod.posAmt = p[P_MO_POS_AMT]; }
     }
     if (ctx.mtTarget == s) mod.cells = &ctx.mtCells;
+    if (ctx.swTarget == s)
+    {
+        mod.swarm = &ctx.swVoices;
+        mod.swarmWarp = (p[P_SW_WARP] - 0.5f) * 2.0f;
+        mod.swarmChaos = p[P_SW_CHAOS];
+        mod.swarmRing = p[P_SW_RING];
+        mod.swarmMix = p[P_SW_MIX];
+    }
     if (ctx.spTarget == s && ctx.spCur)
     {
         mod.splice = ctx.spCur;

@@ -249,6 +249,26 @@ void Engine::geneticClock(int n)
         ctx_.mtTarget = p[P_MT_ON] >= 0.5f ? (int)p[P_MT_TARGET] : -1;
     }
 
+    // ---- swarm: the new voices, and every voice gliding to its new place (MUTATOR: once per sample) ----
+    swHand_.take(swGoal_);
+    {
+        swarm::Voices& v = ctx_.swVoices;
+        const float k = 1.0f - std::exp(-(float)n / (std::max(0.005f, p[P_SW_GLIDE] * 0.001f) * sr * 0.33f));
+        for (int i = 0; i < swarm::kMaxVoices; ++i)
+        {
+            v.ratio[i] += (swGoal_.ratio[i] - v.ratio[i]) * k;
+            v.level[i] += (swGoal_.level[i] - v.level[i]) * k;
+            v.pan[i] += (swGoal_.pan[i] - v.pan[i]) * k;
+            v.wave[i] += (swGoal_.wave[i] - v.wave[i]) * k;
+            v.src[i] = swGoal_.src[i];
+            swShown_[i].store(v.ratio[i], std::memory_order_relaxed);
+            swShown_[swarm::kMaxVoices + i].store(v.level[i], std::memory_order_relaxed);
+            swShown_[2 * swarm::kMaxVoices + i].store(v.pan[i], std::memory_order_relaxed);
+            swShown_[3 * swarm::kMaxVoices + i].store(v.wave[i], std::memory_order_relaxed);
+        }
+        ctx_.swTarget = p[P_SW_ON] >= 0.5f ? (int)p[P_SW_TARGET] : -1;
+    }
+
     // ---- clock events are consumed once per block ----
     evNoteOn_ = evNoteOff_ = evNewNote_ = 0;
     samplesDone_.fetch_add((uint64_t)n, std::memory_order_relaxed);

@@ -187,6 +187,87 @@ void WtOscillator::configureLanes(const OscBlock& b, const mitosis::Colony* cell
 void WtOscillator::render(const Wavetable* wt, const OscBlock& b, const OscModInputs& mod, float* l, float* r,
                           float* mono, int n)
 {
+    renderPlain(wt, b, mod, l, r, mono, n);
+    if (mod.swarm && wt && mod.swarmMix > 0.001f) renderSwarm(wt, b, mod, l, r, mono, n);
+}
+
+// sin(2 pi p), p in 0..1 (parabola + one refinement, ~0.1 %)
+static inline float swSin01(float p)
+{
+    const float x = 6.283185307f * p - 3.14159265f;
+    float y = 1.27323954f * x - 0.40528473f * x * std::fabs(x);
+    y = 0.225f * (y * std::fabs(y) - y) + y;
+    return -y;
+}
+
+// SWARM (MUTATOR's swProc): per sample, every voice reads the voice that modulates it (last sample's output), drifts
+// (Chaos), runs at its ratio (times 2^(FM x its modulator) right of centre), is phase-modulated left of centre, plays a
+// sine blended towards the oscillator's own wave (the current table frame, one mip level for the fastest voice), is
+// ring-modulated by its source, and is panned; the sum is normalised by the voices' levels.
+void WtOscillator::renderSwarm(const Wavetable* wt, const OscBlock& b, const OscModInputs& mod, float* l, float* r, float* mono, int n)
+{
+    const swarm::Voices& V = *mod.swarm;
+    const float sr = 1.0f / invSr_, bf = b.freqHz;
+    const float wp = mod.swarmWarp, pm = wp < 0 ? -wp * 0.9f : 0.0f, fm = wp > 0 ? wp * 2.5f : 0.0f;
+    const float ch = mod.swarmChaos, rg = mod.swarmRing, mix = std::min(1.0f, mod.swarmMix);
+    float maxR = 1.0f;
+    bool anyWave = false;
+    for (int k = 0; k < swarm::kMaxVoices; ++k)
+        if (V.level[k] > 0.0005f) { maxR = std::max(maxR, V.ratio[k]); if (V.wave[k] > 0.001f) anyWave = true; }
+    const MipSel mip = selectMip(bf * invSr_ * maxR * (1.0f + std::max(0.0f, wp) * 2.0f), false);
+    int f0 = 0, f1 = 0; float t = 0.0f;
+    framePos(*wt, b.pos1, f0, f1, t);
+    const float* fa = wt->frame(mip.lo, f0);
+    const float* fb = wt->frame(mip.lo, f1);
+    const int N = wt->levelSize(mip.lo);
+    auto readWave = [&](float q) {
+        const float x = q * (float)N; int j = (int)x; const float fr = x - (float)j; j &= N - 1;
+        const float a = fa[j] + (fa[j + 1] - fa[j]) * fr, c = fb[j] + (fb[j + 1] - fb[j]) * fr;
+        return a + (c - a) * t;
+    };
+    float gains[swarm::kMaxVoices][2];
+    for (int k = 0; k < swarm::kMaxVoices; ++k)
+    {
+        const float a = (V.pan[k] + 1.0f) * 0.7853981634f;
+        gains[k][0] = std::cos(a) * 1.414f * V.level[k];
+        gains[k][1] = std::sin(a) * 1.414f * V.level[k];
+    }
+    float sumSq = 0.0f;
+    for (int k = 0; k < swarm::kMaxVoices; ++k) sumSq += V.level[k] * V.level[k];
+    const float norm = 1.0f / std::sqrt(std::max(sumSq, 0.25f)) * b.level1 * 0.75f;
+    float yn[swarm::kMaxVoices];
+    for (int i = 0; i < n; ++i)
+    {
+        float L = 0.0f, R = 0.0f;
+        for (int k = 0; k < swarm::kMaxVoices; ++k)
+        {
+            if (V.level[k] < 0.0005f) { yn[k] = 0.0f; continue; }
+            const float ym = swY_[V.src[k] & 7];
+            swDp_[k] += (0.07f + 0.05f * (float)k) / sr;
+            if (swDp_[k] >= 1.0f) swDp_[k] -= 1.0f;
+            const float dr = ch > 0.01f ? fastExp2(ch * 0.012f * swSin01(swDp_[k])) : 1.0f;   // DRIFT: up to ~12 cents
+            swPh_[k] += (double)(bf * V.ratio[k] * dr * (fm > 0.0f ? fastExp2(fm * ym) : 1.0f) / sr);
+            swPh_[k] -= std::floor(swPh_[k]);
+            float q = (float)swPh_[k] + pm * ym + ch * 0.25f * swY_[k];
+            q -= std::floor(q);
+            const float sn = swSin01(q), wv = V.wave[k];
+            float y = (wv > 0.001f && anyWave) ? sn + (readWave(q) - sn) * wv : sn;
+            if (rg > 0.001f) y += (y * ym * 1.5f - y) * rg;
+            yn[k] = y;
+            L += y * gains[k][0];
+            R += y * gains[k][1];
+        }
+        for (int k = 0; k < swarm::kMaxVoices; ++k) swY_[k] = yn[k];
+        L *= norm; R *= norm;
+        l[i] += (L - l[i]) * mix;
+        r[i] += (R - r[i]) * mix;
+        mono[i] += ((L + R) * 0.5f - mono[i]) * mix;
+    }
+}
+
+void WtOscillator::renderPlain(const Wavetable* wt, const OscBlock& b, const OscModInputs& mod, float* l, float* r,
+                               float* mono, int n)
+{
     if (!wt || n <= 0) { for (int i = 0; i < n; ++i) mono[i] = 0.0f; return; }
     configureLanes(b, mod.cells);
 

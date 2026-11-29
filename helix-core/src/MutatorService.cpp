@@ -212,6 +212,99 @@ void Engine::serviceMitosis()
     if (dirty || rpMitosisDirty_) { mtHand_.publish(cells_.colony()); rpMitosisDirty_ = false; }
 }
 
+// ------------------------------------------------------------------------------------------------ swarm
+
+void Engine::mutatorCommand(int m, int commands)
+{
+    if (m >= 0 && m < kNumMutators) mutCmd_[m].fetch_or(commands, std::memory_order_acq_rel);
+}
+
+MutatorInfo Engine::mutatorInfo(int m) const
+{
+    std::lock_guard<std::recursive_mutex> lk(nrt_);
+    MutatorInfo i;
+    switch (m)
+    {
+        case MUT_SWARM: i.active = swActive_; i.generation = swarm_.generation(); i.lastStyle = swarm_.lastStyle(); break;
+        default: break;
+    }
+    return i;
+}
+
+SwarmInfo Engine::swarmInfo() const
+{
+    std::lock_guard<std::recursive_mutex> lk(nrt_);
+    SwarmInfo i;
+    static_cast<MutatorInfo&>(i) = mutatorInfo(MUT_SWARM);
+    swarm::Knobs kn;
+    kn.voices = swarm::kVoices[std::max(0, std::min(swarm::kNumVoiceChoices - 1, params_.getInt(P_SW_VOICES)))];
+    kn.span = params_.get(P_SW_SPAN); kn.scale = params_.getInt(P_SW_SCALE); kn.wave = params_.get(P_SW_WAVE);
+    i.target = swarm_.voices(kn);
+    for (int k = 0; k < swarm::kMaxVoices; ++k)
+    {
+        i.now.ratio[k] = swShown_[k].load(std::memory_order_relaxed);
+        i.now.level[k] = swShown_[swarm::kMaxVoices + k].load(std::memory_order_relaxed);
+        i.now.pan[k] = swShown_[2 * swarm::kMaxVoices + k].load(std::memory_order_relaxed);
+        i.now.wave[k] = swShown_[3 * swarm::kMaxVoices + k].load(std::memory_order_relaxed);
+    }
+    return i;
+}
+
+void Engine::serviceSwarm()
+{
+    const bool on = params_.getBool(P_SW_ON);
+    const uint32_t seed = (uint32_t)std::max(1, params_.getInt(P_SW_SEED));
+    const uint32_t ticks = mutTicks_[MUT_SWARM].load(std::memory_order_relaxed);
+    if (!on)
+    {
+        swActive_ = false;
+        swTicksSeen_ = ticks;
+        mutCmd_[MUT_SWARM].store(0, std::memory_order_relaxed);
+        return;
+    }
+    bool dirty = false;
+    if (!swActive_ || seed != swSeedSeen_)
+    {
+        swarm_.setSeed(seed);
+        swarm_.reset();
+        swSeedSeen_ = seed;
+        dirty = true;
+        if (!swActive_) swTicksSeen_ = ticks;
+        swActive_ = true;
+    }
+    const gen::Intensity k = gen::intensity(params_.getInt(P_MUT_INT));
+    swarm::Options o;
+    o.style = params_.getInt(P_SW_STYLE);
+    o.var = std::min(1.0f, params_.get(P_SW_VAR) * k.d);
+    o.wild = k.w;
+    const int cmd = mutCmd_[MUT_SWARM].exchange(0, std::memory_order_acq_rel);
+    if (cmd & MCMD_RESET) { swarm_.reset(); dirty = true; }
+    if (cmd & MCMD_BACK) { if (swarm_.back()) dirty = true; }
+    if (cmd & MCMD_STEP) { swarm_.step(o); dirty = true; mutatorStepped(MUT_SWARM); }
+    if (ticks != swTicksSeen_)
+    {
+        const uint32_t n = std::min<uint32_t>(4, ticks - swTicksSeen_);
+        swTicksSeen_ = ticks;
+        if (replayOwns(MUT_SWARM))
+        {
+            if (params_.getInt(P_RP_TIMING) == 1 && gateHeldA_.load(std::memory_order_relaxed) > 0) { replayAdvance(MUT_SWARM); dirty = true; }
+        }
+        else if (!params_.getBool(P_SW_FREEZE))
+        {
+            for (uint32_t i = 0; i < n; ++i) { swarm_.step(o); mutatorStepped(MUT_SWARM); }
+            dirty = true;
+        }
+    }
+    // the knobs that place the voices (Voices, Span, Scale, Wave) re-place them without a new generation
+    swarm::Knobs kn;
+    kn.voices = swarm::kVoices[std::max(0, std::min(swarm::kNumVoiceChoices - 1, params_.getInt(P_SW_VOICES)))];
+    kn.span = params_.get(P_SW_SPAN); kn.scale = params_.getInt(P_SW_SCALE); kn.wave = params_.get(P_SW_WAVE);
+    const uint64_t key = ((uint64_t)kn.voices << 40) ^ ((uint64_t)std::lround(kn.span * 1000.0f) << 24) ^
+                         ((uint64_t)kn.scale << 20) ^ (uint64_t)std::lround(kn.wave * 1000.0f);
+    if (key != swKnobKey_) { swKnobKey_ = key; dirty = true; }
+    if (dirty || rpSwarmDirty_) { swHand_.publish(swarm_.voices(kn)); rpSwarmDirty_ = false; }
+}
+
 // ----------------------------------------------------------------------------------------------- replay
 
 void Engine::replayCommand(int commands) { rpCmd_.fetch_or(commands, std::memory_order_acq_rel); }
@@ -235,7 +328,9 @@ bool Engine::mutatorOn(int m) const
 {
     if (m < 2) return params_.getBool(gpi(m, P_GA_ON)) && gen_[m]->active;
     if (m == MUT_SPLICE) return params_.getBool(P_SP_ON) && spActive_;
-    return params_.getBool(P_MT_ON) && mtActive_;
+    if (m == MUT_MITOSIS) return params_.getBool(P_MT_ON) && mtActive_;
+    if (m == MUT_SWARM) return params_.getBool(P_SW_ON) && swActive_;
+    return false;
 }
 
 Engine::MutSnap Engine::snapMutator(int m) const
@@ -250,7 +345,8 @@ Engine::MutSnap Engine::snapMutator(int m) const
         s.rng = o.rngState();
     }
     else if (m == MUT_SPLICE) s.sp = splicer_.state();
-    else s.mt = cells_.state();
+    else if (m == MUT_MITOSIS) s.mt = cells_.state();
+    else if (m == MUT_SWARM) s.sw = swarm_.state();
     return s;
 }
 
@@ -264,7 +360,8 @@ void Engine::loadMutator(int m, const MutSnap& s)
         g.dirty = true;
     }
     else if (m == MUT_SPLICE) { splicer_.load(s.sp); rpSpliceDirty_ = true; }
-    else { cells_.load(s.mt); rpMitosisDirty_ = true; }
+    else if (m == MUT_MITOSIS) { cells_.load(s.mt); rpMitosisDirty_ = true; }
+    else if (m == MUT_SWARM) { swarm_.load(s.sw); rpSwarmDirty_ = true; }
 }
 
 void Engine::mutatorStepped(int m)

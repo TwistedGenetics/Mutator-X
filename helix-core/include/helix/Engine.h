@@ -24,6 +24,7 @@
 #include "helix/Splice.h"
 #include "helix/Mitosis.h"
 #include "helix/MutatorKit.h"
+#include "helix/Swarm.h"
 #include "helix/Voice.h"
 #include "helix/Wavetable.h"
 #include <atomic>
@@ -64,6 +65,9 @@ struct EngineContext
     // Mitosis (MUTATOR X 0.3.0): which oscillator is a colony (-1 = none), its cells as they glide
     int mtTarget = -1;
     mitosis::Colony mtCells;
+    // Swarm (MUTATOR X 0.4.0): which oscillator is a swarm (-1 = none), its voices as they glide
+    int swTarget = -1;
+    swarm::Voices swVoices;
 };
 
 // Commands for the genetic oscillator (any thread; carried out by the next genetic service).
@@ -77,6 +81,11 @@ struct SpliceInfo
     int generation = 0, slices = 8, changed = 0, lastStyle = 0;
     splice::Pattern pattern;    // for displays
 };
+
+// The 0.4.0 mutators (Virus, Spores, Swarm) share one command set (any thread) and one summary
+enum MutatorCommand : int { MCMD_STEP = 1, MCMD_BACK = 2, MCMD_RESET = 4 };
+struct MutatorInfo { bool active = false; int generation = 0, lastStyle = 0; };
+struct SwarmInfo : MutatorInfo { swarm::Voices target, now; };
 
 // Mitosis commands (any thread) and state (for displays)
 enum MitosisCommand : int { MC_STEP = 1, MC_BACK = 2, MC_RESET = 4 };
@@ -163,6 +172,9 @@ public:
     // ---- Splice and Replay mutators (MUTATOR X 0.2.0) ----
     void spliceCommand(int commands);              // SpliceCommand bits, any thread
     SpliceInfo spliceInfo() const;                 // non-real-time
+    void mutatorCommand(int mutator, int commands);  // MutatorCommand bits for Virus / Spores / Swarm, any thread
+    MutatorInfo mutatorInfo(int mutator) const;    // non-real-time
+    SwarmInfo swarmInfo() const;                   // non-real-time
     void mitosisCommand(int commands);             // MitosisCommand bits, any thread
     MitosisInfo mitosisInfo() const;               // non-real-time
     void replayCommand(int commands);              // ReplayCommand bits, any thread
@@ -317,8 +329,19 @@ private:
     mitosis::Colony mtGoal_;                        // audio side: where the cells glide to
     std::atomic<float> mtShown_[3 * mitosis::kMaxCells];   // the gliding cells, for displays
 
+    // ---- swarm (non-real-time side under nrt_; audio side below) ----
+    void serviceSwarm();
+    swarm::Swarm swarm_;
+    bool swActive_ = false, rpSwarmDirty_ = false;
+    uint32_t swTicksSeen_ = 0, swSeedSeen_ = 0;
+    uint64_t swKnobKey_ = 0;
+    Handover<swarm::Voices> swHand_;
+    swarm::Voices swGoal_;                          // audio side: where the voices glide to
+    std::atomic<float> swShown_[4 * swarm::kMaxVoices];   // the gliding voices (ratio, level, pan, wave) for displays
+    std::atomic<int> mutCmd_[kNumMutators] = {};
+
     // ---- replay (non-real-time side under nrt_) ----
-    struct MutSnap { bool used = false; gen::Genome anc, cur; uint32_t rng = 1; splice::State sp; mitosis::State mt; };
+    struct MutSnap { bool used = false; gen::Genome anc, cur; uint32_t rng = 1; splice::State sp; mitosis::State mt; swarm::State sw; };
     struct ReplayEvent { double t; int m; MutSnap s; };
     struct ReplayTake { MutSnap start[kNumMutators]; std::vector<ReplayEvent> ev; double len = 0.0; bool done = false; double t0 = 0.0; };
     void serviceReplay();

@@ -27,6 +27,7 @@ Engine::Engine()
     for (auto& m : mon_) m.store(0.0f, std::memory_order_relaxed);
     mon_[7].store(120.0f, std::memory_order_relaxed);
     for (auto& m : mtShown_) m.store(0.0f, std::memory_order_relaxed);
+    for (auto& m : swShown_) m.store(0.0f, std::memory_order_relaxed);
     mtShown_[2 * mitosis::kMaxCells].store(1.0f, std::memory_order_relaxed);
     for (auto& v : voiceLoad_) v.store(0.0f, std::memory_order_relaxed);
     ctx_.lfoShapes = &lfoShapes_;
@@ -89,6 +90,7 @@ void Engine::collectGarbage()
     serviceGenetics();
     serviceSplice();
     serviceMitosis();
+    serviceSwarm();
     retireLocked();
 }
 
