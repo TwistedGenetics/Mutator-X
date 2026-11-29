@@ -103,7 +103,7 @@ static Json fingerprint(const Stereo& s)
 int main()
 {
     const auto& factory = factoryPresets();
-    CHECK(factory.size() == 72, "expected 72 factory presets (24 + the 0.4.6 pack of 30 + 9 Genetic + 5 Splice + 4 Mitosis), have %zu", factory.size());
+    CHECK(factory.size() == 107, "expected 107 factory presets (24 + the 0.4.6 pack of 30 + 9 Genetic + 5 Splice + 4 Mitosis + 16 Virus + 13 Spores + 6 Swarm), have %zu", factory.size());
     std::set<std::string> names;
     for (const Preset& p : factory) names.insert(p.name);
     CHECK(names.size() == factory.size(), "factory preset names must be unique");

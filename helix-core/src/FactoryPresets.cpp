@@ -1,3 +1,4 @@
+#include <cmath>
 #include "helix/FxLibrary.h"
 // The 24 HELIX factory presets: jungle, drum & bass and dark music. Built in code so every target (desktop,
 // MPC, render CLI) has them without files; tools write them out as JSON into Presets/<Category>/.
@@ -161,6 +162,35 @@ struct B
             .set(P_SP_CHOP, chop).set(P_SP_SMOOTH, smooth).set(P_SP_RETURN, ret).set(P_SP_CLOCK, (float)clock).set(P_SP_SEED, (float)seed);
         return clock == gen::CK_TEMPO ? set(P_SP_DIV, rateOrDiv) : set(P_SP_RATE, rateOrDiv);
     }
+
+    // ---- MUTATOR X 0.4.0: virus / spores / swarm (values as in the MUTATOR presets, 0..1 unless noted)
+    struct Vir { float inf, var, pos, wid, res, mot, prot, smo, damp, spr, coh, mem, inc, rec; };
+    B& virus(int target, int mode, int dna, const Vir& v, int seed, int course = 0)
+    {
+        return set(P_VI_ON, 1).set(P_VI_TARGET, (float)target).set(P_VI_MODE, (float)mode).set(P_VI_DNA, (float)dna)
+              .set(P_VI_INFECT, v.inf).set(P_VI_VAR, v.var).set(P_VI_POS, v.pos).set(P_VI_WIDTH, v.wid).set(P_VI_RES, v.res)
+              .set(P_VI_MOTION, v.mot).set(P_VI_PROTECT, v.prot).set(P_VI_SMOOTH, v.smo).set(P_VI_DAMP, v.damp)
+              .set(P_VI_SPREAD, v.spr).set(P_VI_COHERENCE, v.coh).set(P_VI_MEMORY, v.mem).set(P_VI_INC, v.inc)
+              .set(P_VI_REC, v.rec).set(P_VI_COURSE, (float)course).set(P_VI_CLOCK, (float)gen::CK_NOTE).set(P_VI_SEED, (float)seed);
+    }
+    struct Spo { float mix, size, den, scat, pit, rate, wid, var; };
+    // clock: CK_FREE (rate, Hz) or CK_NOTE
+    B& spores(int source, int style, const Spo& o, int clock, int seed, int window = 0)
+    {
+        return set(P_SO_ON, 1).set(P_SO_SOURCE, (float)source).set(P_SO_STYLE, (float)style).set(P_SO_MIX, o.mix)
+              .set(P_SO_SIZE, o.size).set(P_SO_DENSITY, o.den).set(P_SO_SCATTER, o.scat).set(P_SO_PITCH, o.pit)
+              .set(P_SO_RATE, 0.05f * std::pow(400.0f, o.rate)).set(P_SO_WIDTH, o.wid).set(P_SO_VAR, o.var)
+              .set(P_SO_CLOCK, (float)clock).set(P_SO_SEED, (float)seed).set(P_SO_WINDOW, (float)window);
+    }
+    struct Swm { float mix, span, wave, warp, chaos, ring, glide, rate, var; };
+    B& swarm(int target, int style, int voicesIdx, int scale, const Swm& w, int clock, int seed)
+    {
+        return set(P_SW_ON, 1).set(P_SW_TARGET, (float)target).set(P_SW_STYLE, (float)style).set(P_SW_VOICES, (float)voicesIdx)
+              .set(P_SW_SCALE, (float)scale).set(P_SW_MIX, w.mix).set(P_SW_SPAN, w.span).set(P_SW_WAVE, w.wave)
+              .set(P_SW_WARP, w.warp).set(P_SW_CHAOS, w.chaos).set(P_SW_RING, w.ring)
+              .set(P_SW_GLIDE, 5.0f * std::pow(800.0f, w.glide)).set(P_SW_RATE, 0.05f * std::pow(400.0f, w.rate))
+              .set(P_SW_VAR, w.var).set(P_SW_CLOCK, (float)clock).set(P_SW_SEED, (float)seed);
+    }
 };
 
 // Divisions (choices::syncDiv)
@@ -322,6 +352,182 @@ void buildMitosis(std::vector<Preset>& v)
        .set(P_MT_OCT, 1).lfo(1, 0, true, D1_2).subOsc(0, 0.35f).filter(1, FilterType::LP24, 4200.0f, 0.25f)
        .mono(40.0f).env(1, 30.0f, 600.0f, 0.8f, 600.0f);
       add(b, -9.0f); }
+}
+
+// MUTATOR X 0.4.0: the virus, spores and swarm mutators (categories "Virus", "Spores", "Swarm"), re-voiced from the
+// MUTATOR presets of the same names. Built-in DNA: upstream Osc 2 / Osc 3 -> Other Osc, the rest one step down.
+namespace newmut {
+using V = B::Vir; using S = B::Spo; using W = B::Swm;
+// a mono bass on one basic-shape oscillator with the sub routed direct
+B bass(const char* name, const char* cat, const char* comment, float pos, float cutoff, float res, float sub, float drive)
+{
+    B b(name, cat, comment);
+    b.set(P_A_POS, pos).set(P_A_LEVEL, 0.8f).subOsc(0, sub).filter(1, FilterType::LP24, cutoff, res, drive, 0.3f)
+     .env(1, 3.0f, 400.0f, 0.9f, 200.0f).mono(30.0f);
+    return b;
+}
+B pad(const char* name, const char* cat, const char* comment, float pos, float cutoff, float atk, float rel, float verb)
+{
+    B b(name, cat, comment);
+    b.set(P_A_POS, pos).set(P_A_LEVEL, 0.8f).filter(1, FilterType::LP12, cutoff, 0.1f)
+     .env(1, atk, 1000.0f, 0.9f, rel).reverb(1, verb, 0.75f, 0.8f);
+    return b;
+}
+} // namespace newmut
+
+void buildVirus(std::vector<Preset>& v)
+{
+    using namespace newmut;
+    auto add = [&](B& b, float master) { b.p.params[P_MASTER] = master; v.push_back(b.p); };
+    { B b = pad("Velvet Pad", "Virus", "A soft pad whose tone catches a Vocal infection on each note: the symbiotic "
+                "virus blends a warm formant into the mids. It never recovers, so the colour keeps settling in.",
+                0.4f, 1500.0f, 450.0f, 1600.0f, 0.3f);
+      b.virus(0, 0, 3, V{.8f, .4f, .4f, .5f, .3f, .3f, .8f, .85f, .7f, .4f, .9f, .05f, .6f, 1.0f}, 101); add(b, -3.5f); }
+    { B b = bass("Analog Warmth Bass", "Virus", "Mono bass with a gentle Hollow infection blended into the mids, "
+                 "thickening the saw like an old analogue.", 0.4f, 1500.0f, 0.2f, 0.5f, 0.1f);
+      b.virus(0, 0, 1, V{.7f, .3f, .35f, .45f, .35f, .2f, .6f, .8f, .65f, .2f, .95f, .05f, .35f, 1.0f}, 102); add(b, -6.5f); }
+    { B b = bass("Dark Reese Parasite", "Virus", "A parasitic Growl virus eats the low mids of the saw and sits on "
+                 "a resonant cluster: a darker, hungrier Reese.", 0.4f, 1500.0f, 0.2f, 0.6f, 0.15f);
+      b.unison(0, 3, 0.16f, 0.8f, 0.35f).virus(0, 1, 5, V{.85f, .4f, .3f, .5f, .55f, .32f, .55f, .75f, .6f, .3f, .9f, .1f, .3f, 1.0f}, 103);
+      add(b, -7.0f); }
+    { B b = bass("Liquid Pulse Roller", "Virus", "Pulse infection: the Vocal cluster throbs through the bass, a "
+                 "rolling liquid movement on every note.", 0.4f, 2000.0f, 0.15f, 0.55f, 0.1f);
+      b.virus(0, 7, 3, V{.85f, .3f, .3f, .35f, .6f, .55f, .55f, .6f, .55f, .1f, .9f, 0.0f, .1f, 1.0f}, 104); add(b, -6.5f); }
+    { B b = bass("Bristol Roller", "Virus", "Fast-incubating Growl pulse: the roller bass of Bristol jungle, the "
+                 "infection hitting almost as the note starts.", 0.4f, 1800.0f, 0.2f, 0.7f, 0.2f);
+      b.virus(0, 7, 5, V{.9f, .5f, .25f, .3f, .7f, .4f, .55f, .55f, .6f, .1f, .9f, 0.0f, .05f, 1.0f}, 105); add(b, -8.0f); }
+    { B b = bass("Organic Sub", "Virus", "A subharmonic Hollow infection: the virus adds a cycle an octave down, "
+                 "fully protecting the fundamental. Organic weight under a plain tone.", 0.2f, 600.0f, 0.1f, 0.25f, 0.0f);
+      b.virus(0, 4, 1, V{.85f, .2f, .3f, .4f, .3f, .2f, 1.0f, .8f, .75f, .2f, .95f, 0.0f, .25f, 1.0f}, 106); add(b, -4.5f); }
+    { B b = bass("Neuro Cluster Growl", "Virus", "Resonant Growl cluster on a driven bass, with LFO 1 working the "
+                 "filter on the beat for neuro talk.", 0.4f, 2700.0f, 0.25f, 0.55f, 0.3f);
+      b.virus(0, 3, 5, V{1.0f, .5f, .3f, .3f, .8f, .5f, .5f, .6f, .45f, .15f, .85f, .1f, .1f, 1.0f}, 107).lfo(1, 0, true, 7).mod(L1, P_F1_CUTOFF, 0.25f);
+      add(b, -7.5f); }
+    { B b = bass("Formant Talker", "Virus", "Formant infection with a Vocal DNA: the bass speaks as each note is "
+                 "infected.", 0.4f, 3600.0f, 0.15f, 0.5f, 0.15f);
+      b.virus(0, 2, 3, V{.9f, .4f, .3f, .35f, .6f, .5f, .6f, .7f, .5f, .1f, .9f, 0.0f, .15f, 1.0f}, 108); add(b, -6.5f); }
+    { B b("Vowel Lead", "Virus", "A lead that turns into a vowel as each note is infected by the Vocal DNA.");
+      b.set(P_A_POS, 0.4f).set(P_A_LEVEL, 0.8f).filter(1, FilterType::LP12, 3600.0f, 0.1f).env(1, 20.0f, 600.0f, 0.85f, 500.0f)
+       .mono(40.0f).virus(0, 2, 3, V{.85f, .3f, .5f, .3f, .55f, .15f, .8f, .75f, .45f, .2f, .9f, 0.0f, .3f, 1.0f}, 109)
+       .chorus(0, 0.2f).reverb(0, 0.15f, 0.5f);
+      add(b, 0.0f); }
+    { B b = pad("Metallic Drift", "Virus", "Magnetic Bell infection: the partials are pulled toward the virus and the "
+                "tone drifts metallic as it settles.", 0.4f, 2700.0f, 100.0f, 1200.0f, 0.35f);
+      b.virus(0, 5, 2, V{.85f, .5f, .55f, .3f, .6f, .4f, .8f, .75f, .4f, .3f, .85f, .1f, .4f, 1.0f}, 110); add(b, -6.0f); }
+    { B b = bass("Industrial Bass", "Virus", "Aggressive Growl infection on a driven bass: hard, clanking and dirty.",
+                 0.4f, 2000.0f, 0.2f, 0.5f, 0.35f);
+      b.virus(0, 11, 5, V{.9f, .4f, .4f, .4f, .7f, .3f, .5f, .6f, .45f, .1f, .85f, .1f, .05f, 1.0f}, 111); add(b, -7.5f); }
+    { B b = pad("Alien Choir", "Virus", "Phase infection with a new random DNA on every note and low coherence: a "
+                "choir that never sings the same vowel twice.", 0.4f, 2000.0f, 600.0f, 2000.0f, 0.4f);
+      b.virus(0, 8, 6, V{.85f, .8f, .5f, .5f, .4f, .35f, .8f, .8f, .6f, .3f, .5f, .1f, .6f, 1.0f}, 112); add(b, -2.5f); }
+    { B b("Dusty Keys", "Virus", "Keys whose Glass infection decays away as the note rings: bright at first, dusty after.");
+      b.set(P_A_POS, 0.2f).set(P_A_LEVEL, 0.8f).filter(1, FilterType::LP12, 3600.0f, 0.1f).env(1, 2.0f, 1200.0f, 0.35f, 800.0f)
+       .virus(0, 10, 4, V{.9f, .4f, .5f, .4f, .3f, .35f, .9f, .7f, .4f, .2f, .9f, 0.0f, .05f, 1.0f}, 113);
+      add(b, -5.0f); }
+    { B b = pad("Jungle Atmosphere", "Virus", "Dormant Vocal infection that wakes slowly under a long swell: the "
+                "background haze of an atmospheric jungle tune.", 0.4f, 1500.0f, 900.0f, 2500.0f, 0.45f);
+      b.virus(0, 6, 3, V{.85f, .5f, .45f, .5f, .35f, .3f, .85f, .85f, .65f, .6f, .85f, .1f, .7f, 1.0f}, 114); add(b, -0.5f); }
+    { B b("Expressive Lead", "Virus", "Adaptive Glass infection that follows how hard and how high you play.");
+      b.set(P_A_POS, 0.4f).set(P_A_LEVEL, 0.8f).filter(1, FilterType::LP12, 2700.0f, 0.15f).env(1, 10.0f, 600.0f, 0.85f, 400.0f)
+       .mono(40.0f).virus(0, 9, 4, V{.9f, .3f, .35f, .35f, .5f, .25f, .85f, .75f, .5f, .2f, .9f, 0.0f, .45f, 1.0f}, 115)
+       .chorus(0, 0.15f);
+      add(b, 0.0f); }
+    { B b = bass("Corrupted Reese", "Virus", "Aggressive random-DNA infection with heavy memory and little "
+                 "protection: the Reese is eaten from the inside.", 0.4f, 1100.0f, 0.25f, 0.5f, 0.3f);
+      b.unison(0, 3, 0.16f, 0.8f, 0.35f).virus(0, 11, 6, V{1.0f, .7f, .5f, .35f, .9f, .45f, .3f, .4f, .15f, 0.0f, .4f, .4f, .05f, 1.0f}, 116);
+      add(b, -7.0f); }
+}
+
+void buildSpores(std::vector<Preset>& v)
+{
+    using namespace newmut;
+    using gen::CK_FREE; using gen::CK_NOTE;
+    auto add = [&](B& b, float master) { b.p.params[P_MASTER] = master; v.push_back(b.p); };
+    auto reese = [](const char* name, const char* comment) {
+        B b = reeseCore(name, comment); b.p.category = "Spores"; return b; };
+    { B b = pad("Endless Cloud Pad", "Spores", "A pad that leaves a long cloud of grains behind it, fed back and "
+                "sprayed: hold a chord and let go.", 0.5f, 1500.0f, 300.0f, 800.0f, 0.25f);
+      b.table(0, BuiltinTable::HarmonicSweep).set(P_A_POS, 0.4f)
+       .spores(2, 1, S{.75f, .7f, .55f, .45f, .35f, .3f, 1.0f, .4f}, CK_NOTE, 61)
+       .set(P_SO_TAIL, .78f).set(P_SO_FEEDBACK, .35f).set(P_SO_SPRAY, .3f).set(P_SO_TONE, .42f); add(b, -2.0f); }
+    { B b = reese("Frozen Reese Bloom", "A Reese whose grains scan slowly through the recent past and hang on after "
+                  "the note: the bass blooms into a frozen cloud.");
+      b.spores(2, 4, S{.65f, .55f, .55f, .4f, .2f, .4f, 1.0f, .5f}, CK_NOTE, 62)
+       .set(P_SO_TAIL, .85f).set(P_SO_POSITION, .25f).set(P_SO_SCAN, .6f).set(P_SO_TONE, .45f); add(b, -6.5f); }
+    { B b("Chord Spores Keys", "Spores", "Plucked keys whose grains play a major chord on the 1/8: one finger, a "
+          "shimmering chord.");
+      b.set(P_A_POS, 0.2f).set(P_A_LEVEL, 0.8f).filter(1, FilterType::LP12, 3600.0f, 0.1f).env(1, 2.0f, 800.0f, 0.4f, 500.0f)
+       .spores(2, 2, S{.7f, .45f, .5f, .3f, .7f, .4f, 1.0f, .4f}, CK_NOTE, 63, 1)
+       .set(P_SO_TAIL, .6f).set(P_SO_SPRAY, .15f).set(P_SO_TONE, .55f).set(P_SO_CHORD, 1).set(P_SO_SYNC, 2)
+       .reverb(1, 0.25f, 0.7f); add(b, -1.5f); }
+    { B b = pad("Feedback Garden", "Spores", "Vowels fed into a cloud with heavy feedback and spray, mutating freely: "
+                "a garden that keeps growing.", 0.5f, 2000.0f, 400.0f, 1000.0f, 0.0f);
+      b.table(0, BuiltinTable::Vowels).set(P_A_POS, 0.5f).set(P_REV_ON, 0)
+       .spores(2, 1, S{.8f, .65f, .5f, .5f, .4f, .3f, 1.0f, .6f}, CK_FREE, 64, 2)
+       .set(P_SO_TAIL, .9f).set(P_SO_FEEDBACK, .75f).set(P_SO_SPRAY, .5f).set(P_SO_TONE, .4f); add(b, -1.0f); }
+    { B b("Lofi Grain Stab", "Spores", "A pulse-organ stab stuttered on the 1/16 through a lo-fi cloud.");
+      b.table(0, BuiltinTable::PwmSweep).set(P_A_POS, 0.4f).set(P_A_LEVEL, 0.8f).filter(1, FilterType::LP24, 2700.0f, 0.2f, 0.1f)
+       .env(1, 1.0f, 300.0f, 0.35f, 200.0f)
+       .spores(2, 3, S{.7f, .35f, .6f, .25f, .5f, .4f, .8f, .5f}, CK_NOTE, 65, 1)
+       .set(P_SO_TAIL, .5f).set(P_SO_LOFI, .5f).set(P_SO_POSITION, .12f).set(P_SO_TONE, .55f).set(P_SO_SYNC, 4);
+      add(b, -1.0f); }
+    { B b = bass("Ducking Spore Bass", "Spores", "A sub-style cloud under the bass that ducks while you play and "
+                 "swells up in the gaps.", 0.4f, 800.0f, 0.2f, 0.6f, 0.1f);
+      b.spores(2, 5, S{.6f, .5f, .5f, .3f, .6f, .4f, .9f, .4f}, CK_NOTE, 66, 3)
+       .set(P_SO_TAIL, .55f).set(P_SO_DUCK, .8f).set(P_SO_TONE, .4f); add(b, -3.5f); }
+    { B b = pad("Spore Cloud Pad", "Spores", "Soft strings in a slowly re-seeding grain cloud.", 0.4f, 1500.0f, 500.0f,
+                2000.0f, 0.3f);
+      b.table(0, BuiltinTable::HarmonicSweep).subOsc(1, 0.1f)
+       .spores(0, 1, S{.65f, .65f, .5f, .45f, .3f, .35f, .9f, .5f}, CK_FREE, 3); add(b, -2.0f); }
+    { B b = pad("Shimmer Spores", "Spores", "Shimmer grains pitched up over a bright tone; long tail.", 0.2f, 3600.0f,
+                50.0f, 2000.0f, 0.35f);
+      b.spores(0, 2, S{.6f, .7f, .45f, .5f, .8f, .3f, 1.0f, .4f}, CK_NOTE, 7); add(b, -4.0f); }
+    { B b = reese("Stutter Roller", "Reese with narrow 1/16 stutter grains: the roller bass that skips.");
+      b.spores(0, 3, S{.7f, .4f, .6f, .1f, .25f, .4f, .4f, .4f}, CK_NOTE, 11).set(P_SO_SYNC, 4); add(b, -7.5f); }
+    { B b = reese("Scattered Reese", "Reese scattered across the stereo field in wide, slightly reversed grains.");
+      b.spores(0, 4, S{.5f, .5f, .55f, .6f, .2f, .45f, 1.0f, .6f}, CK_FREE, 21).set(P_SO_REVERSE, .1f); add(b, -8.5f); }
+    { B b = bass("Sub Spore Bass", "Spores", "Sub-style grains folded under a plain bass.", 0.4f, 800.0f, 0.2f, 0.4f, 0.1f);
+      b.spores(0, 5, S{.45f, .55f, .45f, .2f, .7f, .4f, .3f, .3f}, CK_NOTE, 31); add(b, -1.0f); }
+    { B b("Glitch Spores", "Spores", "Tiny, dense, reversed grains on the 1/16 triplet over a gritty digital table.");
+      b.table(0, BuiltinTable::DigitalGrit).set(P_A_POS, 0.3f).set(P_A_LEVEL, 0.8f).subOsc(1, 0.2f)
+       .filter(1, FilterType::LP12, 2700.0f, 0.2f).env(1, 2.0f, 500.0f, 0.7f, 300.0f)
+       .spores(0, 6, S{.7f, .2f, .7f, .6f, .6f, .6f, 1.0f, .8f}, CK_FREE, 41).set(P_SO_REVERSE, .2f).set(P_SO_SYNC, 5);
+      add(b, 2.0f); }
+    { B b = pad("Dormant Choir", "Spores", "A vowel choir whose cloud lies dormant until the note has been held a "
+                "while, then wakes.", 0.5f, 2000.0f, 800.0f, 2500.0f, 0.35f);
+      b.table(0, BuiltinTable::Vowels).set(P_A_POS, 0.5f).set(P_E1_S, 1.0f).set(P_E1_A, 500.0f)
+       .spores(0, 1, S{.5f, .75f, .55f, .7f, .35f, .3f, 1.0f, .5f}, CK_FREE, 51).set(P_SO_DORMANT, 1); add(b, 5.0f); }
+}
+
+void buildSwarm(std::vector<Preset>& v)
+{
+    using namespace newmut;
+    using gen::CK_FREE; using gen::CK_NOTE;
+    auto add = [&](B& b, float master) { b.p.params[P_MASTER] = master; v.push_back(b.p); };
+    { B b = pad("Swarm Drone", "Swarm", "Six drone voices around one oscillator, drifting freely and slowly "
+                "re-gathering.", 0.3f, 1500.0f, 600.0f, 1500.0f, 0.35f);
+      b.subOsc(1, 0.3f).swarm(0, 6, 3, 0, W{.9f, .8f, .2f, .35f, .3f, 0.0f, .6f, .15f, .5f}, CK_FREE, 101); add(b, -1.0f); }
+    { B b = reeseCore("Cluster Reese", "A tight four-voice cluster of saws around the Reese, re-clustering on each note.");
+      b.p.category = "Swarm";
+      b.swarm(0, 1, 2, 0, W{.85f, .58f, .9f, .5f, .15f, 0.0f, .35f, .3f, .4f}, CK_NOTE, 102); add(b, -7.5f); }
+    { B b("Swarm Bells", "Swarm", "Six sine voices tuned to bell ratios: every note rings a new bell.");
+      b.set(P_A_POS, kSine).set(P_A_LEVEL, 0.8f).filter(1, FilterType::LP12, 5000.0f, 0.1f).env(1, 2.0f, 1200.0f, 0.0f, 1200.0f)
+       .swarm(0, 4, 3, 0, W{1.0f, .9f, 0.0f, .3f, .1f, 0.0f, .15f, .3f, .6f}, CK_NOTE, 103).reverb(1, 0.3f, 0.8f, 0.8f);
+      add(b, -3.5f); }
+    { B b = reeseCore("FM Swarm Growl", "Chaotic four-voice swarm with strong warp and a little ring: the voices "
+                      "modulate each other into a growl.");
+      b.p.category = "Swarm";
+      b.set(P_F1_RES, 0.35f).swarm(0, 5, 2, 0, W{.85f, .62f, .4f, .85f, .3f, .2f, .2f, .35f, .6f}, CK_NOTE, 104);
+      add(b, -7.0f); }
+    { B b = pad("Minor Swarm Choir", "Swarm", "A vowel choir of four voices on a minor chord.", 0.4f, 2000.0f, 400.0f,
+                1200.0f, 0.35f);
+      b.table(0, BuiltinTable::Vowels).swarm(0, 2, 2, 2, W{.85f, .8f, .5f, .42f, .2f, 0.0f, .5f, .2f, .5f}, CK_NOTE, 105);
+      add(b, 1.5f); }
+    { B b("Harmonic Swarm Organ", "Swarm", "Six sine voices on harmonics: an organ drawbar set that changes each note.");
+      b.set(P_A_POS, kSine).set(P_A_LEVEL, 0.8f).subOsc(1, 0.2f).filter(1, FilterType::LP12, 3600.0f, 0.1f)
+       .env(1, 5.0f, 300.0f, 0.8f, 250.0f)
+       .swarm(0, 3, 3, 0, W{1.0f, .9f, 0.0f, .5f, .05f, 0.0f, .1f, .3f, .5f}, CK_NOTE, 106);
+      add(b, -6.0f); }
 }
 
 // 0.4.6 jungle / drum & bass pack: 10 reese, 6 sub, 6 hoover / stab, 4 pads, 4 FX. Uses the newer engine parts
@@ -585,6 +791,9 @@ std::vector<Preset> build()
     buildGenetic(v);
     buildSplice(v);
     buildMitosis(v);
+    buildVirus(v);
+    buildSpores(v);
+    buildSwarm(v);
     return v;
 }
 
