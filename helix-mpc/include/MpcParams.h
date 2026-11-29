@@ -54,6 +54,12 @@ enum MpcParam : int
     MP_RP_RECORD, MP_RP_LOCK, MP_RP_LIVE, MP_RP_CLEAR, MP_RP_INFO,
     // MUTATOR X 0.3.0 mitosis commands and a read-only colony readout
     MP_MT_STEP, MP_MT_BACK, MP_MT_RESET, MP_MT_INFO,
+    // MUTATOR X 0.4.0 virus / spores / swarm commands and readouts (mutator m: MP_VI_STEP + 4k, k = 0 virus,
+    // 1 spores, 2 swarm), and Mutate All
+    MP_VI_STEP, MP_VI_BACK, MP_VI_RESET, MP_VI_INFO,
+    MP_SO_STEP, MP_SO_BACK, MP_SO_RESET, MP_SO_INFO,
+    MP_SW_STEP, MP_SW_BACK, MP_SW_RESET, MP_SW_INFO,
+    MP_MUTATE_ALL,
     kMpcParamEnd
 };
 constexpr int kMpcNumParams = kMpcParamEnd;

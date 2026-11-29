@@ -138,6 +138,19 @@ static ParamDef extraDefs[kMpcNumParams - kMpcReserveEnd] = {
     {"mpc_mt_back", "Mitosis Back", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
     {"mpc_mt_reset", "One Cell", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
     {"mpc_mt_info", "Colony", ParamKind::Linear, 0, 1, 0, "", nullptr, false},
+    {"mpc_vi_step", "New Case", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_vi_back", "Virus Back", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_vi_reset", "Cure", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_vi_info", "Infection", ParamKind::Linear, 0, 1, 0, "", nullptr, false},
+    {"mpc_so_step", "Spores Step", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_so_back", "Spores Back", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_so_reset", "Spores Reset", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_so_info", "Cloud", ParamKind::Linear, 0, 1, 0, "", nullptr, false},
+    {"mpc_sw_step", "Swarm Step", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_sw_back", "Swarm Back", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_sw_reset", "Swarm Reset", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
+    {"mpc_sw_info", "Cluster", ParamKind::Linear, 0, 1, 0, "", nullptr, false},
+    {"mpc_mutate_all", "Mutate All", ParamKind::Bool, 0, 1, 0, "", nullptr, false},
 };
 
 char nameKeyChar(int k)
@@ -430,6 +443,8 @@ bool HelixMpcApp::formatValue(int index, float plain, std::string& out) const
         case MP_GENB_STEP: case MP_GENB_BACK: case MP_GENB_RESET: case MP_GENB_CAPTURE: case MP_GENB_SAVE:
         case MP_SP_STEP: case MP_SP_BACK: case MP_SP_STRAIGHT: case MP_RP_RECORD: case MP_RP_LOCK: case MP_RP_LIVE: case MP_RP_CLEAR:
         case MP_MT_STEP: case MP_MT_BACK: case MP_MT_RESET:
+        case MP_VI_STEP: case MP_VI_BACK: case MP_VI_RESET: case MP_SO_STEP: case MP_SO_BACK: case MP_SO_RESET:
+        case MP_SW_STEP: case MP_SW_BACK: case MP_SW_RESET: case MP_MUTATE_ALL:
             out = plain >= 0.5f ? "..." : "Press"; return true;
         case MP_SP_INFO:
         {
@@ -445,6 +460,32 @@ bool HelixMpcApp::formatValue(int index, float plain, std::string& out) const
             static const char* st[] = {"Mixed", "Divide", "Drift", "Pulse", "Scatter"};
             if (!mi.active) { out = "Off"; return true; }
             std::snprintf(buf, sizeof buf, "%d cell%s %s", mi.cells, mi.cells == 1 ? "" : "s", st[clamp(mi.lastStyle, 0, 4)]);
+            out = buf;
+            return true;
+        }
+        case MP_VI_INFO:
+        {
+            const VirusInfo vi = const_cast<Engine&>(engine_).virusInfo();
+            static const char* st[] = {"Healthy", "Spreading", "Recovering", "Chronic", "Infected"};
+            if (!vi.active) { out = "Off"; return true; }
+            std::snprintf(buf, sizeof buf, "%s %d%%", st[clamp(vi.stage, 0, 4)], (int)std::lround(vi.infection * 100.0f));
+            out = buf;
+            return true;
+        }
+        case MP_SO_INFO:
+        {
+            const SporesInfo si = const_cast<Engine&>(engine_).sporesInfo();
+            if (!si.active) { out = "Off"; return true; }
+            std::snprintf(buf, sizeof buf, "Gen %d  %d grains", si.generation, si.liveGrains);
+            out = buf;
+            return true;
+        }
+        case MP_SW_INFO:
+        {
+            const MutatorInfo wi = const_cast<Engine&>(engine_).mutatorInfo(MUT_SWARM);
+            const auto& names = choices::swarmStyle;
+            if (!wi.active) { out = "Off"; return true; }
+            std::snprintf(buf, sizeof buf, "Gen %d %s", wi.generation, names[(size_t)clamp(wi.lastStyle, 0, (int)names.size() - 1)].c_str());
             out = buf;
             return true;
         }
@@ -1057,6 +1098,15 @@ void HelixMpcApp::tick()
     if (trigger(MP_MT_STEP)) engine_.mitosisCommand(MC_STEP);
     if (trigger(MP_MT_BACK)) engine_.mitosisCommand(MC_BACK);
     if (trigger(MP_MT_RESET)) engine_.mitosisCommand(MC_RESET);
+    // MUTATOR X 0.4.0: virus / spores / swarm commands, Mutate All
+    for (int k = 0; k < 3; ++k)
+    {
+        const int m = k == 0 ? MUT_VIRUS : k == 1 ? MUT_SPORES : MUT_SWARM, b = MP_VI_STEP + 4 * k;
+        if (trigger(b)) engine_.mutatorCommand(m, MCMD_STEP);
+        if (trigger(b + 1)) engine_.mutatorCommand(m, MCMD_BACK);
+        if (trigger(b + 2)) engine_.mutatorCommand(m, MCMD_RESET);
+    }
+    if (trigger(MP_MUTATE_ALL)) engine_.mutateAll();
     {
         const SpliceInfo si = engine_.spliceInfo();
         const int sk = si.active ? si.generation * 64 + si.changed : -1;
@@ -1064,8 +1114,15 @@ void HelixMpcApp::tick()
         const int rk = (ri.on ? 1 : 0) + (ri.armed ? 2 : 0) + (ri.recording ? 4 : 0) + 8 * ri.events + 4096 * (int)(ri.length * 10.0f);
         const MitosisInfo mi = engine_.mitosisInfo();
         const int mk = mi.active ? (mi.generation * 16 + mi.cells) * 8 + mi.lastStyle : -1;
+        const VirusInfo vi = engine_.virusInfo();
+        const int vk = vi.active ? (vi.stage * 101 + (int)std::lround(vi.infection * 100.0f)) * 4096 + vi.generation : -1;
+        const SporesInfo so = engine_.sporesInfo();
+        const int ok = so.active ? so.generation * 64 + so.liveGrains : -1;
+        const MutatorInfo wi = engine_.mutatorInfo(MUT_SWARM);
+        const int wk = wi.active ? wi.generation * 16 + wi.lastStyle : -1;
         for (auto [p, k, last] : {std::tuple<int, int, int*>{MP_SP_INFO, sk, &lastSpShown_}, {MP_RP_INFO, rk, &lastRpShown_},
-                                  {MP_MT_INFO, mk, &lastMtShown_}})
+                                  {MP_MT_INFO, mk, &lastMtShown_}, {MP_VI_INFO, vk, &lastViShown_},
+                                  {MP_SO_INFO, ok, &lastSoShown_}, {MP_SW_INFO, wk, &lastSwShown_}})
         {
             if (k == *last) continue;
             *last = k;

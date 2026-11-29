@@ -151,6 +151,11 @@ FOLDED |= {"Name Cursor", "Name Letter", "Clear Name"}
 FOLDED |= {x + " " + n for x in "AB" for n in ("Freeze", "Split", "Seed", "Max Gens", "Recall", "Auto Capture")}
 # MUTATOR X 0.3.0: MITOSIS took the M CURVE page (32 pages); the 16 matrix curves are in the parameter list
 FOLDED |= {"M%d Curve" % m for m in range(1, 17)}
+# MUTATOR X 0.4.0: VIRUS, SPORES and SWARM took the CURVES, OTT and M13-16 pages (32 pages). The envelope curves,
+# matrix slots 13-16 and the OTT's finer settings (on, depth and time stayed, on MIXER) are in the parameter list
+FOLDED |= {e + c + " Curve" for e in ("E1 ", "FEnv ", "E3 ", "E4 ") for c in "ADR"}
+FOLDED |= {"M%d %s" % (m, k) for m in range(13, 17) for k in ("Source", "Dest", "Amount", "Aux")}
+FOLDED |= {"OTT Time", "OTT Upward", "OTT Downward", "OTT In Gain", "OTT Out Gain", "OTT Low", "OTT Mid", "OTT High"}
 missing = []
 for pg in old["pages"]:
     for c in pg["controls"]:

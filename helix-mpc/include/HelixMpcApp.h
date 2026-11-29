@@ -79,6 +79,7 @@ private:
     std::atomic<float> extra_[kMpcNumParams - kMpcReserveEnd];
     int lastGenShown_[2] = {-2, -2};   // MUTATOR X: genetic readout redraws
     int lastSpShown_ = -2, lastRpShown_ = -2, lastMtShown_ = -2;   // 0.2.0 splice / replay, 0.3.0 mitosis readouts
+    int lastViShown_ = -2, lastSoShown_ = -2, lastSwShown_ = -2;   // 0.4.0 virus / spores / swarm readouts
 
     mutable std::mutex presetsMutex_;
     std::vector<Preset> presets_;                 // factory first, then Content/Presets

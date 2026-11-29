@@ -922,7 +922,8 @@ def pages():
         e = "FEnv " if n == 2 else "E%d " % n
         return S("F.ENV\nCURVES" if n == 2 else "ENV %d\nCURVES" % n, [K(e + "A Curve", "Attack", bi=True),
                  K(e + "D Curve", "Decay", bi=True), K(e + "R Curve", "Release", bi=True)])
-    page(2, 1, "CURVES", [ecv(n) for n in range(1, 5)])
+    # (MUTATOR X 0.4.0: the CURVES page made room for VIRUS / SPORES / SWARM, the 32-page limit; the envelope curves
+    # are in the MPC's parameter list and on the desktop)
 
     # ---- LFO
     def lfo(n):
@@ -950,18 +951,15 @@ def pages():
     page(4, 2, "MIXER", [
         S("LEVEL", [K(k + " Level", n, w=230) for k, n in srcs]),
         S("PAN", [K(k + " Pan", n, bi=True, w=230) for k, n in srcs]),
-        S("CHAR\nOSC", [K("CO Level", "Level", w=230), K("CO Pan", "Pan", bi=True, w=230)]),
+        # (MUTATOR X 0.4.0: the master OTT moved here from its own page, on, depth and time; the rest of it is in
+        # the MPC's parameter list and on the desktop)
+        S("CHAR\nOSC / OTT", [K("CO Level", "Char Level", w=200), K("CO Pan", "Char Pan", bi=True, w=190),
+                              TG("OTT", "OTT", 130), K("OTT Depth", "OTT Depth", w=200)]),
         S("SUB\nGUARD", [K("SG Freq", "Split"), K("SG Level", "Sub Level", bi=True), K("SG Warmth", "Warmth")],
           toggle="Sub Guard")])
-    page(4, 3, "OTT", [
-        S("OTT", [TG("OTT", "OTT", 170), K("OTT Depth", "Depth", w=240), K("OTT Time", "Time", w=240)]),
-        S("UP /\nDOWN", [K("OTT Upward", "Upward", w=260), K("OTT Downward", "Downward", w=260)]),
-        S("GAIN", [K("OTT In Gain", "In Gain", bi=True, w=260), K("OTT Out Gain", "Out Gain", bi=True, w=260)]),
-        S("BANDS", [K("OTT Low", "Low", bi=True, w=240), K("OTT Mid", "Mid", bi=True, w=240),
-                    K("OTT High", "High", bi=True, w=240)])])
-
     # ---- MOD MATRIX (long lists: knobs, which step through the choices and show the name)
-    for b in range(4):
+    # (MUTATOR X 0.4.0: slots 13-16 left the skin for the new mutators; they are in the MPC's parameter list)
+    for b in range(3):
         page(5, b, "M%d-%d" % (b * 4 + 1, b * 4 + 4),
              # (MUTATOR X: Aux sits in the slot's strip, which freed the old M AUX page)
              [S("SLOT %d" % m, [K("M%d Source" % m, "Source", w=250), K("M%d Dest" % m, "Destination", w=330),
@@ -969,7 +967,7 @@ def pages():
               for m in range(b * 4 + 1, b * 4 + 5)])
     # (MUTATOR X 0.3.0: MITOSIS took the M CURVE page's place, the 32-page limit; the matrix curves are in the
     # MPC's parameter list and on the desktop)
-    page(5, 4, "MITOSIS", [
+    page(5, 3, "MITOSIS", [
         S("MITOSIS", [SEG("Mitosis Target", "Target", ["Osc A", "Osc B"]), K("Cells", "Cells", w=170),
                       K("Mitosis Style", "Style", w=220), K("Cell Spread", "Spread", w=200)], toggle="Mitosis"),
         S("CELLS", [K("Cell Width", "Width", w=230), K("Merge", "Merge", w=230), K("Cell Glide", "Glide", w=230),
@@ -980,7 +978,37 @@ def pages():
         S("MITOSIS\nDO", [TG("Mitosis Step", "Step", 140), TG("Mitosis Back", "Back", 140), TG("One Cell", "One Cell", 170),
                           TG("Mitosis Freeze", "Freeze", 160)])])
 
-    page(5, 5, "GENE B", gene("B"))
+    page(5, 4, "GENE B", gene("B"))
+
+    # MUTATOR X 0.4.0: the three new mutators, a page each. Their less-used settings (fine shaping, clock rate /
+    # division / every / chance, freeze, seed) are in the MPC's parameter list and on the desktop.
+    page(5, 5, "VIRUS", [
+        S("VIRUS", [SEG("Virus Target", "Target", ["Osc A", "Osc B"]), K("Virus Mode", "Mode", w=230),
+                    K("Virus DNA", "DNA", w=200), K("Infect", "Infect", w=180)], toggle="Virus"),
+        S("CLUSTER", [K("Cluster Position", "Position", w=230), K("Cluster Width", "Width", w=230),
+                      K("Cluster Resonance", "Resonance", w=230), K("Cluster Motion", "Motion", w=230)]),
+        S("COURSE", [K("Course", "Course", w=230), K("Incubation", "Incubation", w=230), K("Recovery", "Recovery", w=230),
+                     K("Virus Variation", "Variation", w=230)]),
+        S("VIRUS\nDO", [TG("New Case", "New Case", 170), TG("Cure", "Cure", 130), K("Protect", "Protect", w=190),
+                        K("Virus Mix", "Mix", w=160), VAL("Infection", "Infection", 230)])])
+    page(5, 6, "SPORES", [
+        S("SPORES", [SEG("Spores Source", "Source", ["Osc A", "Osc B", "Voice"]), K("Spores Style", "Style", w=210),
+                     K("Spores Mix", "Mix", w=180), K("Grain Size", "Size", w=180)], toggle="Spores"),
+        S("GRAINS", [K("Grain Density", "Density", w=230), K("Scatter", "Scatter", w=230), K("Grain Pitch", "Pitch", w=230),
+                     K("Cloud Width", "Width", w=230)]),
+        S("CLOUD", [K("Cloud Tail", "Tail", w=230), K("Cloud Feedback", "Feedback", w=230), K("Spray", "Spray", w=230),
+                    K("Grain Chord", "Chord", w=230)]),
+        S("SPORES\nDO", [K("Grain Sync", "Sync", w=190), K("Scan", "Scan", w=180), K("Duck", "Duck", w=180),
+                         TG("Spores Step", "Step", 130), VAL("Cloud", "Cloud", 230)])])
+    page(5, 7, "SWARM", [
+        S("SWARM", [SEG("Swarm Target", "Target", ["Osc A", "Osc B"]), K("Swarm Voices", "Voices", w=180),
+                    K("Swarm Style", "Style", w=210), K("Swarm Scale", "Scale", w=210)], toggle="Swarm"),
+        S("VOICES", [K("Span", "Span", w=230), K("Swarm Wave", "Wave", w=230), K("Swarm Mix", "Mix", w=230),
+                     K("Swarm Glide", "Glide", w=230)]),
+        S("MOTION", [K("Swarm Warp", "Warp", w=230), K("Chaos", "Chaos", w=230), K("Swarm Ring", "Ring", w=230),
+                     K("Swarm Variation", "Variation", w=230)]),
+        S("SWARM\nDO", [K("Swarm Clock", "Clock", w=200), TG("Swarm Step", "Step", 130), TG("Swarm Back", "Back", 130),
+                        TG("Mutate All", "Mutate All", 170), VAL("Cluster", "Cluster", 230)])])
 
     # ---- PERFORMERS
     def perf(n):
