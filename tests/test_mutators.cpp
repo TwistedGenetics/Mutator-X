@@ -8,6 +8,7 @@
 #include "helix/Mitosis.h"
 #include "helix/Swarm.h"
 #include "helix/Spores.h"
+#include "helix/Virus.h"
 #include <cmath>
 #include <atomic>
 #include <thread>
@@ -436,6 +437,82 @@ int main()
         CHECK(l1 == l2, "spores render not deterministic");
     }
 
+    // ---------------------------------------------------------------- virus rules
+    {
+        virus::Virus v(2);
+        v.step(0, 0.0f, 0.0f);
+        for (float c : v.current().c) CHECK(std::fabs(c - 0.5f) < 1e-6f, "Variation 0 = the same case every time");
+        virus::Virus a(6), b(6);
+        for (int k = 0; k < 10; ++k) { a.step(3, 0.8f, 0.2f); b.step(3, 0.8f, 0.2f); }
+        bool same = true;
+        for (int k = 0; k < 11; ++k) same = same && a.current().c[k] == b.current().c[k];
+        CHECK(same && a.generation() == 10, "virus cases not deterministic");
+        CHECK(a.back() && a.generation() == 9, "virus back");
+        // the spectral infection: none at zero infection, a change at full, level matched, finite in every mode
+        float hA[virus::kH + 2] = {}, hP[virus::kH + 2] = {}, vA[virus::kH + 2] = {}, vP[virus::kH + 2] = {}, oA[virus::kH + 2], oP[virus::kH + 2], sub[17];
+        for (int h = 1; h <= virus::kH; ++h) { hA[h] = 0.6f / (float)h; hP[h] = 0.3f * (float)h; }
+        virus::Infection::builtinDna(virus::DNA_VOCAL, vA);
+        double e0 = 0;
+        for (int h = 1; h <= virus::kH; ++h) e0 += (double)hA[h] * hA[h];
+        for (int mode = 0; mode < virus::kNumModes; ++mode)
+        {
+            virus::Infection inf;
+            virus::Settings st; st.mode = mode;
+            virus::Case cs;
+            inf.update(hA, hP, vA, vP, 0.0f, cs, st, 0.02f, oA, oP, sub);
+            double dz = 0;
+            for (int h = 1; h <= virus::kH; ++h) dz += std::fabs(oA[h] - hA[h]);
+            if (mode != virus::MD_DECAYING) CHECK(dz < 1e-3, "mode %d changes the host at zero infection (%g)", mode, dz);
+            double d1 = 0, e1 = 0;
+            for (int k = 0; k < 40; ++k) inf.update(hA, hP, vA, vP, 1.0f, cs, st, 0.02f, oA, oP, sub);
+            for (int h = 1; h <= virus::kH; ++h) { CHECK(std::isfinite(oA[h]) && oA[h] >= 0.0f && std::isfinite(oP[h]), "mode %d not finite", mode); d1 += std::fabs(oA[h] - hA[h]); e1 += (double)oA[h] * oA[h]; }
+            for (int k = 1; k <= 15; k += 2) e1 += (double)sub[k] * sub[k];
+            CHECK(d1 > 0.02, "mode %d does nothing at full infection (%g)", mode, d1);
+            CHECK(e1 > e0 * 0.05 && e1 < e0 * 8.0, "mode %d level %g vs %g", mode, e1, e0);
+            if (mode == virus::MD_SUBHARMONIC) CHECK(sub[1] > 0.0f, "subharmonic has no sub");
+        }
+    }
+
+    // ---------------------------------------------------------------- virus in the engine (alone, and on a Genetic organism)
+    for (int withGen : {0, 1})
+    {
+        auto render = [withGen](bool vi, std::vector<float>* infection) {
+            Engine e;
+            e.prepare(44100.0, 256);
+            e.setRealtime(false);
+            e.params().set(P_GA_ON, withGen ? 1.0f : 0.0f);
+            e.params().set(P_VI_ON, vi ? 1.0f : 0.0f);
+            e.params().set(P_VI_MODE, (float)virus::MD_RESONANT);
+            e.params().set(P_VI_INFECT, 1.0f);
+            e.params().set(P_VI_INC, 0.3f);
+            e.params().set(P_VI_REC, 0.5f);
+            std::vector<float> L, l(256), r(256);
+            Transport tr = transport();
+            MidiMsg m = on(48);
+            for (int b = 0; b < 260; ++b)
+            {
+                e.process(l.data(), r.data(), 256, b == 2 ? &m : nullptr, b == 2 ? 1 : 0, tr);
+                e.collectGarbage();
+                L.insert(L.end(), l.begin(), l.end());
+                if (infection) infection->push_back(e.virusInfo().infection);
+            }
+            return std::make_pair(L, e.virusInfo());
+        };
+        std::vector<float> inf;
+        auto [l0, i0] = render(false, nullptr);
+        auto [l1, i1] = render(true, &inf);
+        auto [l2, i2] = render(true, nullptr);
+        CHECK(i1.active && i1.generation == 1, "virus engine (genetic %d): active %d gen %d", withGen, i1.active, i1.generation);
+        float peak = 0;
+        for (float x : inf) peak = std::max(peak, x);
+        CHECK(peak > 0.8f && inf.back() < peak * 0.5f, "infection course (genetic %d): peak %g end %g", withGen, peak, inf.back());
+        double diff = 0;
+        for (size_t i = 0; i < l1.size(); ++i) diff += std::fabs(l1[i] - l0[i]);
+        CHECK(diff / (double)l1.size() > 1e-3, "virus changed nothing (genetic %d)", withGen);
+        for (float x : l1) CHECK(std::isfinite(x) && std::fabs(x) < 4.0f, "virus output bad");
+        CHECK(l1 == l2, "virus render not deterministic (genetic %d)", withGen);
+    }
+
     // ---------------------------------------------------------------- threads: audio + a UI / worker thread
     {
         Engine e;
@@ -451,7 +528,8 @@ int main()
         e.params().set(P_MT_ON, 1.0f);
         e.params().set(P_MT_CLOCK, (float)gen::CK_FREE);
         e.params().set(P_MT_RATE, 20.0f);
-        for (int m : {(int)P_SO_ON, (int)P_SW_ON}) e.params().set(m, 1.0f);
+        for (int m : {(int)P_SO_ON, (int)P_SW_ON, (int)P_VI_ON}) e.params().set(m, 1.0f);
+        e.params().set(P_VI_CLOCK, (float)gen::CK_FREE); e.params().set(P_VI_RATE, 20.0f);
         e.params().set(P_SO_CLOCK, (float)gen::CK_FREE); e.params().set(P_SO_RATE, 20.0f);
         e.params().set(P_SW_CLOCK, (float)gen::CK_FREE); e.params().set(P_SW_RATE, 20.0f);
         std::atomic<bool> stop{false};
@@ -462,7 +540,8 @@ int main()
                 e.collectGarbage();
                 (void)e.spliceInfo(); (void)e.replayInfo(); (void)e.lightMonitor(); (void)e.mitosisInfo();
                 if (k % 11 == 0) e.mitosisCommand(MC_STEP);
-                (void)e.swarmInfo(); (void)e.sporesInfo();
+                (void)e.swarmInfo(); (void)e.sporesInfo(); (void)e.virusInfo();
+                if (k % 17 == 0) e.params().set(P_VI_MODE, (float)(k % 12));
                 if (k % 9 == 0) e.mutatorCommand(MUT_SWARM, MCMD_STEP);
                 if (k % 10 == 0) e.mutatorCommand(MUT_SPORES, MCMD_STEP);
                 if (++k % 7 == 0) e.spliceCommand(SC_STEP);

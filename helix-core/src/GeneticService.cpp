@@ -18,40 +18,13 @@
 #include "helix/Genetics.h"
 #include "helix/ModSystem.h"
 #include "helix/WavIO.h"
+#include "MutatorUtil.h"
 #include <algorithm>
 #include <cmath>
 
 namespace helix {
 
-namespace {
-constexpr int kGenStride = P_GB_ON - P_GA_ON;
-inline int gp(int slot, int param) { return param + slot * kGenStride; }   // param given as its P_GA_* index
-
-uint64_t fnv(uint64_t h, uint64_t v)
-{
-    for (int i = 0; i < 8; ++i) { h ^= (v >> (8 * i)) & 0xffu; h *= 1099511628211ull; }
-    return h;
-}
-
-// One cycle from a table at position pos (0..1), frames interpolated.
-void cycleAt(const Wavetable& wt, float pos, float* out)
-{
-    const int nf = wt.numFrames();
-    const float x = std::max(0.0f, std::min(1.0f, pos)) * (float)(nf - 1);
-    const int f0 = std::min((int)x, nf - 1), f1 = std::min(f0 + 1, nf - 1);
-    const float t = x - (float)f0;
-    const float* a = wt.fullFrame(f0);
-    const float* b = wt.fullFrame(f1);
-    for (int i = 0; i < gen::kCycle; ++i) out[i] = a[i] + (b[i] - a[i]) * t;
-}
-
-float peakOf(const float* x, int n)
-{
-    float p = 0.0f;
-    for (int i = 0; i < n; ++i) p = std::max(p, std::fabs(x[i]));
-    return p;
-}
-} // namespace
+using namespace mutil;
 
 // --------------------------------------------------------------------------------- non-real-time entry points
 
@@ -135,10 +108,10 @@ void Engine::retireLocked()
     while (retired_.pop(h)) h.ptr.reset();
 }
 
-bool Engine::pushTableLocked(int slot, WavetablePtr table, bool genetic)
+bool Engine::pushTableLocked(int slot, WavetablePtr table, bool genetic, bool octDown)
 {
     retireLocked();
-    TableHandle h{table, slot, genetic};
+    TableHandle h{table, slot, genetic, octDown};
     if (!pending_.push(std::move(h))) return false;
     uiTables_[slot] = std::move(table);
     return true;
@@ -169,7 +142,8 @@ void Engine::geneticClock(int n)
         const float* p = ctx_.p;
         const bool on = p[gp(s, P_GA_ON)] >= 0.5f;
         // crossfade previous -> current generation
-        const float morphMs = std::max(1.0f, p[gp(s, P_GA_MORPH)]);
+        const float vm = slotMorphMs_[s].load(std::memory_order_relaxed);
+        const float morphMs = vm > 0.0f ? vm : std::max(1.0f, p[gp(s, P_GA_MORPH)]);
         ctx_.genOn[s] = genPlaying_[s];
         ctx_.genMorph0[s] = genMorph_[s];
         if (genPlaying_[s] && genMorph_[s] < 1.0f)
@@ -282,11 +256,39 @@ void Engine::serviceGenetics()
     {
         GenSlot& g = *gen_[s];
         const bool on = params_.getBool(gp(s, P_GA_ON));
+        const bool vir = viActive_ && viTarget_ == s;
+        slotMorphMs_[s].store(vir ? 20.0f : 0.0f, std::memory_order_relaxed);
+        if (!vir) viLastUpd_[s] = -1.0;
+        if (!on && vir && source_[s])
+        {
+            // VIRUS without Genetic: the host is the loaded table at the oscillator's position
+            if (g.active) { g.active = false; g.key = 0; }
+            const float pos = params_.get(P_A_POS + (s == 0 ? 0 : (P_B_ON - P_A_ON)));
+            const uint64_t key = fnv(fnv(1469598103934665603ull, (uint64_t)(uintptr_t)source_[s].get()), (uint64_t)std::lround(pos * 512.0f));
+            if (key != viHostKey_[s])
+            {
+                std::vector<float> cyc((size_t)gen::kCycle);
+                cycleAt(*source_[s], pos, cyc.data());
+                gen::analyse(cyc.data(), viHost_[s]);
+                g.gain = 1.0f / std::max(0.05f, peakOf(cyc.data(), gen::kCycle));
+                viHostKey_[s] = key;
+            }
+            gen::Genome out;
+            if (infectGenome(s, viHost_[s], out)) pushGenome(s, out, g.gain, s == 0 ? "Virus A" : "Virus B");
+            g.infected = true;
+            genActive_[s].store(false, std::memory_order_relaxed);
+            g.ticksSeen = genTicks_[s].load(std::memory_order_relaxed);
+            genCmd_[s].store(0, std::memory_order_relaxed);
+            continue;
+        }
         if (!on)
         {
-            if (g.active)
+            if (g.active || g.infected)
             {
-                if (!source_[s] || pushTableLocked(s, source_[s], false)) { g.active = false; g.havePushed = false; g.key = 0; }
+                if (!source_[s] || pushTableLocked(s, source_[s], false))
+                {
+                    g.active = false; g.infected = false; g.havePushed = false; g.key = 0; viHostKey_[s] = 0;
+                }
             }
             genActive_[s].store(false, std::memory_order_relaxed);
             g.ticksSeen = genTicks_[s].load(std::memory_order_relaxed);
@@ -412,7 +414,7 @@ void Engine::serviceGenetics()
         else if (ticks != g.ticksSeen)
         {
             if (frozen || (maxGen > 0 && g.org.generation() >= maxGen)) g.ticksSeen = ticks;
-            else if (!g.dirty && genSettled_[s].load(std::memory_order_acquire))
+            else if (!g.dirty && (vir || genSettled_[s].load(std::memory_order_acquire)))
             {
                 g.org.step(mo);
                 g.ticksSeen = ticks;   // ticks that came in during the crossfade merge into this generation
@@ -422,29 +424,17 @@ void Engine::serviceGenetics()
             }
         }
 
-        // ---- hand the new generation to the audio thread ----
-        if (g.dirty)
+        // ---- hand the new generation (infected, when the Virus is on this slot) to the audio thread ----
+        if (vir)
         {
-            std::vector<float> frames((size_t)(2 * gen::kCycle));
-            const gen::Genome& cur = g.org.current();
-            gen::reconstruct(g.havePushed ? g.pushed : cur, frames.data());
-            gen::reconstruct(cur, frames.data() + gen::kCycle);
-            for (int f = 0; f < 2; ++f)
-            {
-                float* c = frames.data() + f * gen::kCycle;
-                // a generation whose phases pile up is limited (deterministically, so both tables agree)
-                const float pk = peakOf(c, gen::kCycle) * g.gain;
-                const float k = pk > 1.5f ? g.gain * 1.5f / pk : g.gain;
-                for (int i = 0; i < gen::kCycle; ++i) c[i] *= k;
-            }
-            auto table = Wavetable::fromFrames(frames.data(), 2, gen::kCycle, s == 0 ? "Genetic A" : "Genetic B", false);
-            if (table && pushTableLocked(s, table, true))
-            {
-                g.pushed = cur;
-                g.havePushed = true;
-                g.dirty = false;
-                genSettled_[s].store(false, std::memory_order_release);
-            }
+            gen::Genome out;
+            if (infectGenome(s, g.org.current(), out)) pushGenome(s, out, g.gain, s == 0 ? "Genetic A" : "Genetic B");
+            g.infected = true;
+        }
+        else
+        {
+            if (g.infected) { g.infected = false; g.dirty = true; }   // the virus has gone: the plain organism again
+            if (g.dirty) pushGenome(s, g.org.current(), g.gain, s == 0 ? "Genetic A" : "Genetic B");
         }
         genActive_[s].store(true, std::memory_order_relaxed);
         genGeneration_[s].store(g.org.generation(), std::memory_order_relaxed);

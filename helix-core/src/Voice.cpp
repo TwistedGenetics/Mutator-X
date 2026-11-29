@@ -272,7 +272,7 @@ void Voice::renderOsc(const EngineContext& ctx, int s, const float* other, int n
     OscBlock b;
     const float semis = pitch_ + p[P_A_OCT + o] * 12.0f + p[P_A_SEMI + o] + p[P_A_FINE + o] * 0.01f +
                         ctx.pitchBendSemis + pitchMod_ + (s == 0 ? pitchModA_ : pitchModB_);
-    b.freqHz = noteToHz(clamp(semis, -24.0f, 150.0f));
+    b.freqHz = noteToHz(clamp(semis - (ctx.virOctDown[s] ? 12.0f : 0.0f), -36.0f, 150.0f));
     b.pos1 = p[P_A_POS + o];
     b.level1 = p[P_A_LEVEL + o];
     b.warp[0] = (Warp)(int)p[P_A_W1_MODE + o];

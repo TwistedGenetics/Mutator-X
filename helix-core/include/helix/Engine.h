@@ -26,6 +26,7 @@
 #include "helix/MutatorKit.h"
 #include "helix/Swarm.h"
 #include "helix/Spores.h"
+#include "helix/Virus.h"
 #include "helix/Voice.h"
 #include "helix/Wavetable.h"
 #include <atomic>
@@ -73,6 +74,8 @@ struct EngineContext
     int soSource = -1;
     float soMix = 0.0f;
     float* soBus = nullptr;
+    // Virus: its Subharmonic mode plays the infected slot an octave down (its table holds two cycles)
+    bool virOctDown[kNumTableSlots] = {false, false};
 };
 
 // Commands for the genetic oscillator (any thread; carried out by the next genetic service).
@@ -92,6 +95,12 @@ enum MutatorCommand : int { MCMD_STEP = 1, MCMD_BACK = 2, MCMD_RESET = 4 };
 struct MutatorInfo { bool active = false; int generation = 0, lastStyle = 0; };
 struct SwarmInfo : MutatorInfo { swarm::Voices target, now; };
 struct SporesInfo : MutatorInfo { spores::Grains grains; int liveGrains = 0; };
+struct VirusInfo : MutatorInfo
+{
+    float infection = 0.0f;              // 0..1, as heard (Infect included)
+    int stage = 0;                       // 0 healthy, 1 spreading, 2 recovering, 3 chronic, 4 steady / waves
+    float hostA[virus::kH + 1] = {}, infectedA[virus::kH + 1] = {};   // the last update's harmonics (1..64)
+};
 
 // Mitosis commands (any thread) and state (for displays)
 enum MitosisCommand : int { MC_STEP = 1, MC_BACK = 2, MC_RESET = 4 };
@@ -182,6 +191,7 @@ public:
     MutatorInfo mutatorInfo(int mutator) const;    // non-real-time
     SwarmInfo swarmInfo() const;                   // non-real-time
     SporesInfo sporesInfo() const;                 // non-real-time
+    VirusInfo virusInfo() const;                   // non-real-time
     void mitosisCommand(int commands);             // MitosisCommand bits, any thread
     MitosisInfo mitosisInfo() const;               // non-real-time
     void replayCommand(int commands);              // ReplayCommand bits, any thread
@@ -257,7 +267,7 @@ private:
     double ownBeats_ = 0.0;
     float freePhase_[kNumLfos] = {};
 
-    struct TableHandle { WavetablePtr ptr; int slot = 0; bool genetic = false; };
+    struct TableHandle { WavetablePtr ptr; int slot = 0; bool genetic = false; bool octDown = false; };
     SpscQueue<TableHandle, 16> pending_;
     SpscQueue<TableHandle, 64> retired_;
     WavetablePtr active_[kNumTableSlots];
@@ -266,7 +276,7 @@ private:
     // ---- genetic oscillator ----
     // non-real-time side (under nrt_)
     mutable std::recursive_mutex nrt_;
-    bool pushTableLocked(int slot, WavetablePtr table, bool genetic);
+    bool pushTableLocked(int slot, WavetablePtr table, bool genetic, bool octDown = false);
     void retireLocked();
     void serviceGenetics();
     struct GenSlot
@@ -279,6 +289,8 @@ private:
         gen::Genome rAnc, rCur;                // pending frozen recall
         uint32_t rRng = 1;
         float gain = 1.0f;                     // fixed per ancestor, so a generation's level never jumps
+        bool infected = false;                 // the Virus is (or was last pass) playing this slot's table
+        bool pushedOct = false;                // the pushed table holds two cycles (Virus Subharmonic)
         std::vector<float> capture;            // evolution recorder, frames x 2048
     };
     std::unique_ptr<GenSlot> gen_[kNumTableSlots];
@@ -347,6 +359,24 @@ private:
     std::atomic<float> swShown_[4 * swarm::kMaxVoices];   // the gliding voices (ratio, level, pan, wave) for displays
     std::atomic<int> mutCmd_[kNumMutators] = {};
 
+    // ---- virus (non-real-time, under nrt_): the case and the course here, the infection in serviceGenetics ----
+    void serviceVirus();
+    bool infectGenome(int slot, const gen::Genome& host, gen::Genome& out);
+    void pushGenome(int slot, const gen::Genome& cur, float gain, const char* name);
+    virus::Virus virus_;
+    virus::Infection infection_;
+    bool viActive_ = false, rpVirusDirty_ = false;
+    int viTarget_ = -1, viStage_ = 0;
+    uint32_t viTicksSeen_ = 0, viSeedSeen_ = 0, viSerialSeen_ = 0;
+    float viI_ = 0.0f, viRl_ = 1.0f, viWp_ = 0.0f, viHeard_ = 0.0f;
+    double viLastT_ = 0.0;
+    uint64_t viHostKey_[kNumTableSlots] = {0, 0}, viDnaKey_ = 0;
+    gen::Genome viHost_[kNumTableSlots], viDna_;
+    float viLastHost_[virus::kH + 1] = {}, viLastOut_[virus::kH + 1] = {};
+    std::atomic<float> newestHz_{130.0f};
+    double viLastUpd_[kNumTableSlots] = {-1.0, -1.0};
+    std::atomic<float> slotMorphMs_[kNumTableSlots];   // > 0: the infected slot crossfades its updates this fast
+
     // ---- spores (genes non-real-time under nrt_; the cloud on the audio thread) ----
     void serviceSpores();
     void runSpores(float* l, float* r, int n);
@@ -360,7 +390,7 @@ private:
     std::vector<float> soBus_;
 
     // ---- replay (non-real-time side under nrt_) ----
-    struct MutSnap { bool used = false; gen::Genome anc, cur; uint32_t rng = 1; splice::State sp; mitosis::State mt; swarm::State sw; spores::State so; };
+    struct MutSnap { bool used = false; gen::Genome anc, cur; uint32_t rng = 1; splice::State sp; mitosis::State mt; swarm::State sw; spores::State so; virus::State vi; };
     struct ReplayEvent { double t; int m; MutSnap s; };
     struct ReplayTake { MutSnap start[kNumMutators]; std::vector<ReplayEvent> ev; double len = 0.0; bool done = false; double t0 = 0.0; };
     void serviceReplay();

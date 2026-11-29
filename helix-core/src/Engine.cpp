@@ -28,6 +28,7 @@ Engine::Engine()
     mon_[7].store(120.0f, std::memory_order_relaxed);
     for (auto& m : mtShown_) m.store(0.0f, std::memory_order_relaxed);
     for (auto& m : swShown_) m.store(0.0f, std::memory_order_relaxed);
+    for (auto& m : slotMorphMs_) m.store(0.0f, std::memory_order_relaxed);
     mtShown_[2 * mitosis::kMaxCells].store(1.0f, std::memory_order_relaxed);
     for (auto& v : voiceLoad_) v.store(0.0f, std::memory_order_relaxed);
     ctx_.lfoShapes = &lfoShapes_;
@@ -90,6 +91,7 @@ void Engine::collectGarbage()
     std::lock_guard<std::recursive_mutex> lk(nrt_);
     retireLocked();
     serviceReplay();     // first, so a replayed state is handed over in this same pass
+    serviceVirus();      // the case and the course; the infection itself is applied by serviceGenetics
     serviceGenetics();
     serviceSplice();
     serviceMitosis();
@@ -110,6 +112,7 @@ void Engine::swapTables()
         // a genetic table starts its crossfade from the previous generation (frame 0) to the new one (frame 1)
         genPlaying_[h.slot] = h.genetic;
         genMorph_[h.slot] = h.genetic ? 0.0f : 1.0f;
+        ctx_.virOctDown[h.slot] = h.octDown;   // the Virus's Subharmonic tables hold two cycles: played an octave down
     }
 }
 
@@ -498,6 +501,7 @@ void Engine::publishLive()
         if (paramDef(i).modulatable) live_[i].store(params_.getNormalised(i), std::memory_order_relaxed);
     mon_[6].store(newest ? 1.0f : 0.0f, std::memory_order_relaxed);
     if (!newest) return;
+    newestHz_.store(noteToHz((float)newest->note()), std::memory_order_relaxed);
     mon_[0].store(newest->lastEnv(), std::memory_order_relaxed);
     mon_[1].store(newest->lastLfo1(), std::memory_order_relaxed);
     mon_[2].store(newest->lastPerf1(), std::memory_order_relaxed);

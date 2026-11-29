@@ -9,14 +9,13 @@
 //  * serviceReplay() records what each mutator does during a note (always, for the last-note Lock, and on demand
 //    for Record) and, while Replay is on, plays it back on every key press instead of mutating live.
 #include "helix/Engine.h"
+#include "MutatorUtil.h"
 #include <algorithm>
 #include <cmath>
 
 namespace helix {
 
 namespace {
-constexpr int kGenStride = P_GB_ON - P_GA_ON;
-inline int gpi(int s, int idx) { return idx + s * kGenStride; }
 const double kRpSyncBeats[8] = {0.0, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0};
 constexpr int kMaxReplayEvents = 256;
 constexpr double kMaxReplaySeconds = 60.0;
@@ -227,6 +226,7 @@ MutatorInfo Engine::mutatorInfo(int m) const
     {
         case MUT_SWARM: i.active = swActive_; i.generation = swarm_.generation(); i.lastStyle = swarm_.lastStyle(); break;
         case MUT_SPORES: i.active = soActive_; i.generation = spores_.generation(); i.lastStyle = spores_.lastStyle(); break;
+        case MUT_VIRUS: i.active = viActive_; i.generation = virus_.generation(); i.lastStyle = virus_.lastMode(); break;
         default: break;
     }
     return i;
@@ -441,11 +441,12 @@ ReplayInfo Engine::replayInfo() const
 
 bool Engine::mutatorOn(int m) const
 {
-    if (m < 2) return params_.getBool(gpi(m, P_GA_ON)) && gen_[m]->active;
+    if (m < 2) return params_.getBool(mutil::gp(m, P_GA_ON)) && gen_[m]->active;
     if (m == MUT_SPLICE) return params_.getBool(P_SP_ON) && spActive_;
     if (m == MUT_MITOSIS) return params_.getBool(P_MT_ON) && mtActive_;
     if (m == MUT_SWARM) return params_.getBool(P_SW_ON) && swActive_;
     if (m == MUT_SPORES) return params_.getBool(P_SO_ON) && soActive_;
+    if (m == MUT_VIRUS) return params_.getBool(P_VI_ON) && viActive_;
     return false;
 }
 
@@ -464,6 +465,7 @@ Engine::MutSnap Engine::snapMutator(int m) const
     else if (m == MUT_MITOSIS) s.mt = cells_.state();
     else if (m == MUT_SWARM) s.sw = swarm_.state();
     else if (m == MUT_SPORES) s.so = spores_.state();
+    else if (m == MUT_VIRUS) s.vi = virus_.state();
     return s;
 }
 
@@ -480,6 +482,7 @@ void Engine::loadMutator(int m, const MutSnap& s)
     else if (m == MUT_MITOSIS) { cells_.load(s.mt); rpMitosisDirty_ = true; }
     else if (m == MUT_SWARM) { swarm_.load(s.sw); rpSwarmDirty_ = true; }
     else if (m == MUT_SPORES) { spores_.load(s.so); rpSporesDirty_ = true; }
+    else if (m == MUT_VIRUS) { virus_.load(s.vi); rpVirusDirty_ = true; }
 }
 
 void Engine::mutatorStepped(int m)
