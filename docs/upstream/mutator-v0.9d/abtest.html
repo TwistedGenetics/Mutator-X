@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MUTATOR blind listening test</title>
+<style>
+:root{color-scheme:light;--bg:#f3f5f4;--ink:#101512;--soft:#3d4741;--line:#bfc7c2;--card:#ffffff;--acc:#0b7a4a;--accl:#d3efe0;--warn:#a33a00}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:20px/1.5 system-ui,Arial,sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:34px;margin:0 0 6px}
+h2{font-size:24px;margin:28px 0 10px}
+p{margin:8px 0}
+.card{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:22px;margin-top:18px}
+.big{font-size:28px;font-weight:700}
+.row{display:flex;gap:14px;flex-wrap:wrap;margin-top:14px}
+button{font:700 24px system-ui,Arial,sans-serif;padding:18px 26px;border-radius:12px;border:3px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer;min-width:150px}
+button:hover{background:var(--accl)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+button.pick{border-color:var(--acc)}
+button:disabled{opacity:.4;cursor:default}
+.soft{color:var(--soft)}
+table{border-collapse:collapse;width:100%;margin-top:10px}
+td,th{border-bottom:2px solid var(--line);padding:10px 8px;text-align:left;font-size:20px}
+th{font-size:18px;color:var(--soft)}
+textarea{width:100%;height:180px;font:16px monospace;border:2px solid var(--line);border-radius:10px;padding:10px;color:var(--ink);background:#fff}
+.bar{height:14px;background:var(--line);border-radius:7px;overflow:hidden;margin-top:12px}
+.bar i{display:block;height:100%;background:var(--acc)}
+kbd{border:2px solid var(--line);border-radius:6px;padding:0 6px;font-size:17px;background:#fff}
+</style>
+</head>
+<body>
+<main>
+<h1>Blind listening test</h1>
+<p class="soft">Two versions of the same sound, matched for loudness, in a random order. You don't know which is which until the end.</p>
+
+<div class="card" id="start">
+  <p class="big">How it works</p>
+  <p>1. Press <b>Sound 1</b> and <b>Sound 2</b> to switch between them. Both loop and stay in time, so you can flip back and forth as often as you like.</p>
+  <p>2. Pick the one that sounds <b>better</b> to you (smoother, less harsh, nicer), or <b>No difference</b>.</p>
+  <p>3. Each comparison comes up twice, in a different order, to check you hear it the same way both times.</p>
+  <p class="soft">Headphones or monitors at a comfortable level. Keys: <kbd>1</kbd> <kbd>2</kbd> to listen, <kbd>Q</kbd> 1 is better, <kbd>W</kbd> 2 is better, <kbd>E</kbd> no difference.</p>
+  <div class="row"><button id="go" class="on">Start (renders the sounds first)</button></div>
+  <p id="prog" class="soft"></p>
+</div>
+
+<div class="card" id="trial" hidden>
+  <p class="soft" id="tn"></p>
+  <div class="bar"><i id="tb" style="width:0"></i></div>
+  <p class="big" id="tname" style="margin-top:14px"></p>
+  <div class="row">
+    <button id="b1">Sound 1</button><button id="b2">Sound 2</button><button id="bs">Stop</button>
+  </div>
+  <h2>Which sounds better?</h2>
+  <div class="row">
+    <button id="p1" class="pick">1 is better</button><button id="p2" class="pick">2 is better</button><button id="p0" class="pick">No difference</button>
+  </div>
+</div>
+
+<div class="card" id="res" hidden>
+  <p class="big">Results</p>
+  <div id="rt"></div>
+  <h2>Copy these results back to Claude</h2>
+  <textarea id="rtext" readonly></textarea>
+  <div class="row"><button id="copy">Copy results</button><button id="again">Run it again</button></div>
+</div>
+</main>
+<script src="fx.js?v=093"></script>
+<script src="engine.js?v=147"></script>
+<script>
+/* Comparisons: each has a base patch and two variants (A = reference, B = the change under test). The question in the
+   results is always "was B preferred?". Order on screen is random per trial. */
+const SR=48000,DUR=2.6,NOTE=2.1;
+const BASE={wave:.4,morph:0,mutate:0,fm:0,fold:0,cutoff:1,res:0,envFilt:0,spread:0,sub:0,drive:0,crush:0,level:1,o1lvl:.8,o2lvl:0,o3lvl:0,
+  pdrive:0,ftype:0,warp:1,dtype:0,vca:0,pdtype:0,atk:.004,dec:.3,sus:.85,rel:.35,dna:1,dq:2,dfocus:.5,dtame:0};
+const TESTS=[
+ {id:'tame-lead',family:'Tame',name:'Saw lead (E4)',f:330,p:{},A:{dtame:0},B:{dtame:.6}},
+ {id:'tame-high',family:'Tame',name:'Bright high lead (C6)',f:1046.5,p:{wave:.45},A:{dtame:0},B:{dtame:.6}},
+ {id:'tame-reese',family:'Tame',name:'Reese (A2)',f:110,p:{o2lvl:.8,o2wave:.42,o2tune:.12,spread:.25,cutoff:.85},A:{dtame:0},B:{dtame:.6}},
+ {id:'tame-pad',family:'Tame',name:'Chord pad (A3)',f:220,p:{spread:.72,atk:.08},A:{dtame:0},B:{dtame:.6}},
+ {id:'clean-saw',family:'Clean engine',name:'High saw (G6), Classic vs clean',f:1568,p:{},A:{dna:0},B:{dna:1}},
+ {id:'clean-drive',family:'Clean engine',name:'Driven fold bass (A3), Classic vs clean',f:220,p:{pdtype:4,pdrive:.5,cutoff:.8},A:{dna:0},B:{dna:1}}
+];
+function render(cfg,f0){const e=new MutEngine(SR);const o={...BASE,...cfg,freq:f0,gate:1};e.set(o);for(const k in e.t)e.c[k]=e.t[k];e.c.freq=f0;
+  const N=Math.floor(SR*DUR),L=new Float32Array(N),R=new Float32Array(N),bl=new Float32Array(128),br=new Float32Array(128);
+  for(let i=0;i<N;i+=128){if(i>=SR*NOTE&&e.gate>.5)e.set({gate:0});e.process(bl,br,128);const m=Math.min(128,N-i);L.set(bl.subarray(0,m),i);R.set(br.subarray(0,m),i)}
+  /* short fades so the loop point never clicks */const F=480;for(let i=0;i<F;i++){const g=i/F;L[i]*=g;R[i]*=g;L[N-1-i]*=g;R[N-1-i]*=g}return[L,R]}
+/* loudness: K-weighting-like (high-pass ~60 Hz, +4 dB shelf above ~1.5 kHz), mean square of both channels */
+function loud(ch){let s=0,n=0;for(const x of ch){let hp=0,px=0,lp=0;const a=Math.exp(-2*Math.PI*60/SR),k=1-Math.exp(-2*Math.PI*1500/SR);
+  for(let i=0;i<x.length;i++){hp=a*(hp+x[i]-px);px=x[i];lp+=(hp-lp)*k;const y=hp+.58*(hp-lp);s+=y*y;n++}}return Math.sqrt(s/n)}
+function match(a,b){const la=loud(a),lb=loud(b),T=.12;for(const [s,l] of [[a,la],[b,lb]]){const g=T/Math.max(l,1e-6);for(const c of s)for(let i=0;i<c.length;i++)c[i]*=g}
+  let pk=0;for(const s of [a,b])for(const c of s)for(let i=0;i<c.length;i++)pk=Math.max(pk,Math.abs(c[i]));if(pk>.95){const g=.95/pk;for(const s of [a,b])for(const c of s)for(let i=0;i<c.length;i++)c[i]*=g}}
+let AC=null,trials=[],ti=0,answers=[],cur=null;
+const $=id=>document.getElementById(id);
+function toBuf(s){const b=AC.createBuffer(2,s[0].length,SR);b.copyToChannel(s[0],0);b.copyToChannel(s[1],1);return b}
+async function prepare(){AC=AC||new AudioContext({sampleRate:SR});await AC.resume();$('go').disabled=true;const out={};
+  for(let i=0;i<TESTS.length;i++){const t=TESTS[i];$('prog').textContent='Rendering '+(i+1)+' of '+TESTS.length+': '+t.name+' …';await new Promise(r=>setTimeout(r,20));
+    const a=render({...t.p,...t.A},t.f),b=render({...t.p,...t.B},t.f);match(a,b);out[t.id]={A:toBuf(a),B:toBuf(b)}}
+  trials=[];for(const t of TESTS)for(let r=0;r<2;r++)trials.push({t,swap:false,rep:r});
+  for(let i=trials.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[trials[i],trials[j]]=[trials[j],trials[i]]}
+  /* each comparison once with B first and once with B second */const seen={};for(const tr of trials){const k=tr.t.id;if(!(k in seen)){seen[k]=Math.random()<.5;tr.swap=seen[k]}else tr.swap=!seen[k]}
+  window.BUF=out;answers=[];ti=0;$('start').hidden=true;$('trial').hidden=false;showTrial()}
+function stop(){if(cur){const t=AC.currentTime;for(const g of cur.g){g.gain.cancelScheduledValues(t);g.gain.setTargetAtTime(0,t,.01)}const c=cur;setTimeout(()=>{for(const s of c.s)try{s.stop()}catch(e){}},80);cur=null}
+  $('b1').classList.remove('on');$('b2').classList.remove('on')}
+function play(which){const tr=trials[ti],B=window.BUF[tr.t.id],first=tr.swap?B.B:B.A,second=tr.swap?B.A:B.B;
+  if(!cur){const t0=AC.currentTime+.05,s=[],g=[];for(const buf of [first,second]){const src=AC.createBufferSource();src.buffer=buf;src.loop=true;const gn=AC.createGain();gn.gain.value=0;src.connect(gn).connect(AC.destination);src.start(t0);s.push(src);g.push(gn)}cur={s,g}}
+  const t=AC.currentTime;cur.g.forEach((g,i)=>{g.gain.cancelScheduledValues(t);g.gain.setTargetAtTime(i===which?1:0,t,.008)});
+  $('b1').classList.toggle('on',which===0);$('b2').classList.toggle('on',which===1)}
+function showTrial(){stop();const tr=trials[ti];$('tn').textContent='Comparison '+(ti+1)+' of '+trials.length;$('tb').style.width=(100*ti/trials.length)+'%';$('tname').textContent=tr.t.name}
+function answer(p){/* p: 1 or 2 = that sound better, 0 = no difference. Store as: preferred B? */const tr=trials[ti];let prefB=null;if(p){const bIs=tr.swap?1:2;prefB=p===bIs}
+  answers.push({id:tr.t.id,family:tr.t.family,name:tr.t.name,swap:tr.swap,pick:p,prefB});ti++;if(ti<trials.length)showTrial();else results()}
+function binom(k,n){/* one-sided P(X>=k), p=.5 */let s=0;const C=(n,r)=>{let c=1;for(let i=1;i<=r;i++)c=c*(n-r+i)/i;return c};for(let i=k;i<=n;i++)s+=C(n,i);return s/Math.pow(2,n)}
+function results(){stop();$('trial').hidden=true;$('res').hidden=false;const byT={},byF={};
+  for(const a of answers){(byT[a.id]=byT[a.id]||{name:a.name,family:a.family,r:[]}).r.push(a.prefB);const f=byF[a.family]=byF[a.family]||{b:0,a:0,n:0};if(a.prefB===true)f.b++;else if(a.prefB===false)f.a++;else f.n++}
+  const lbl=v=>v===true?'change':v===false?'reference':'no diff';
+  let h='<table><tr><th>Sound</th><th>Pick 1</th><th>Pick 2</th><th>Same both times?</th></tr>';
+  for(const k in byT){const t=byT[k];h+=`<tr><td>${t.name}</td><td>${lbl(t.r[0])}</td><td>${lbl(t.r[1])}</td><td>${t.r[0]===t.r[1]?'yes':'no'}</td></tr>`}
+  h+='</table><h2>By test</h2><table><tr><th>Test</th><th>Preferred the change</th><th>Preferred the reference</th><th>No difference</th><th>Chance of this by luck</th></tr>';
+  let txt='MUTATOR blind A/B, '+new Date().toISOString()+'\n';
+  for(const f in byF){const v=byF[f],n=v.a+v.b,p=n?binom(v.b,n):1;const what=f==='Tame'?'Tame 60% (vs off)':'Wave DNA clean (vs Classic)';
+    h+=`<tr><td>${f}: ${what}</td><td>${v.b}</td><td>${v.a}</td><td>${v.n}</td><td>${n?Math.round(p*100)+' %':'-'}</td></tr>`;txt+=`${f}: change ${v.b}, reference ${v.a}, no diff ${v.n}, p=${p.toFixed(3)}\n`}
+  h+='</table><p class="soft">"Chance of this by luck" is how likely you would be to prefer the change this often by guessing. Under 5 % is a clear preference. Tame has 8 picks (a clear result needs 7 or 8 of 8); the clean engine has 4, so treat it as a hint unless all 4 agree.</p>';
+  for(const k in byT){const t=byT[k];txt+=`  ${t.name}: ${t.r.map(lbl).join(', ')}\n`}
+  $('rt').innerHTML=h;$('rtext').value=txt;try{localStorage.setItem('mut-ab-last',txt)}catch(e){}}
+$('go').onclick=prepare;$('b1').onclick=()=>play(0);$('b2').onclick=()=>play(1);$('bs').onclick=stop;
+$('p1').onclick=()=>answer(1);$('p2').onclick=()=>answer(2);$('p0').onclick=()=>answer(0);
+$('copy').onclick=()=>{$('rtext').select();try{navigator.clipboard.writeText($('rtext').value)}catch(e){document.execCommand('copy')}$('copy').textContent='Copied'};
+$('again').onclick=()=>{$('res').hidden=true;$('start').hidden=false;$('go').disabled=false;$('prog').textContent=''};
+addEventListener('keydown',e=>{if($('trial').hidden)return;const k=e.key.toLowerCase();if(k==='1')play(0);else if(k==='2')play(1);else if(k==='q')answer(1);else if(k==='w')answer(2);else if(k==='e')answer(0);else if(k===' '){e.preventDefault();stop()}});
+</script>
+</body>
+</html>

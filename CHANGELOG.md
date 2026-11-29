@@ -1,5 +1,43 @@
 # MUTATOR X version history
 
+## 0.4.0 (29 Nov 2026): MUTATOR v0.9d (Virus, Spores, Swarm, code clean-up)
+
+Matches **MUTATOR v0.9d** (artifact version 1795947584-163e: virus.js, spores.js, swarm.js, the bigger engine.js,
+fx.js v0.7, modsys.js v0.2). Copy in `docs/upstream/mutator-v0.9d/`. See
+[docs/MERGE.md](docs/MERGE.md#mutator-v09d-update-mutator-x-040).
+
+- **Clean-up**, following MUTATOR's: one place for the mutators (`MutatorKit.h`: ids, one clock table for all seven,
+  a lock-free hand-over used by every mutator), one clock loop on the audio thread, shared helpers
+  (`MutatorUtil.h`), Replay generalised to every mutator, no more magic numbers.
+- **VIRUS** (mutator 4, MUTATOR's v2 spectral infection): a virus infects the target oscillator's table (after
+  Genetic, so an evolving organism can be infected). 12 modes (Symbiotic, Parasitic, Formant, Resonant, Subharmonic,
+  Magnetic, Dormant, Pulse, Phase, Adaptive, Decaying, Aggressive), DNA from the other oscillator or a built-in
+  (Hollow, Bell, Vocal, Glass, Growl, Random per note), a cluster (position, width, resonance, motion), protect,
+  smoothing, damping, spread, coherence, memory, and a course (Each Note, Steady, Waves, Relapse) with incubation and
+  recovery. Subharmonic plays the slot an octave down. New Case / Back / Cure.
+- **SPORES** (mutator 5): a grain cloud fed by Osc A, Osc B or the whole voice: size, density, scatter, pitch, width,
+  reverse, sync, window, spray, chord, position, scan, tone, lo-fi, duck, feedback, smooth, tail, Dormant. One cloud
+  for the synth (MUTATOR X is polyphonic; MUTATOR has one voice).
+- **SWARM** (mutator 6): 2-8 voices round the target oscillator that cross-modulate (warp, chaos, ring) in Cluster,
+  Chord, Harmonic, Bell, Chaos or Drone shapes, on a scale, gliding to each new shape. Per voice.
+- **Mutate All**: every mutator that is on makes one move.
+- 35 presets (107 in all): 16 **Virus** (Velvet Pad, Analog Warmth Bass, Dark Reese Parasite, Liquid Pulse Roller,
+  Bristol Roller, Organic Sub, Neuro Cluster Growl, Formant Talker, Vowel Lead, Metallic Drift, Industrial Bass, Alien
+  Choir, Dusty Keys, Jungle Atmosphere, Expressive Lead, Corrupted Reese), 13 **Spores** (Endless Cloud Pad, Frozen
+  Reese Bloom, Chord Spores Keys, Feedback Garden, Lofi Grain Stab, Ducking Spore Bass, Spore Cloud Pad, Shimmer
+  Spores, Stutter Roller, Scattered Reese, Sub Spore Bass, Glitch Spores, Dormant Choir) and 6 **Swarm** (Swarm Drone,
+  Cluster Reese, Swarm Bells, FM Swarm Growl, Minor Swarm Choir, Harmonic Swarm Organ). Every earlier preset renders
+  exactly as in 0.3.0.
+- Desktop: **VIRUS** (host and infected harmonics, infection meter, stage), **SPORES** (the grains) and **SWARM** (the
+  voices and who modulates whom) tabs, with Step / Back / Reset / Mutate All.
+- MPC: **VIRUS**, **SPORES** and **SWARM** pages (MOD key) with New Case / Cure / Step / Back / Mutate All and live
+  readouts. To stay within 32 pages the CURVES, OTT and M13-16 pages went: OTT on / depth moved to MIXER; the envelope
+  curves, matrix slots 13-16 and OTT's finer settings are in the MPC's parameter list.
+- Not ported yet (backlog): the Virus v1 Classic diseases and Virus Space, the Ecosystem (mutators feeding each other,
+  whole-collection snapshots), Capture snapshots per mutator, Replay save slots, fx.js v0.7 (Horizon, new Motion FX,
+  FX MOD colour, Insert MOD), Organic Wave DNA, analogue drift, MUTATOR's new filter and drive types.
+- Tests: rules and engine runs for all three new mutators, threaded run; 23 suites, TSan / ASan clean.
+
 ## 0.3.0 (28 Nov 2026): MUTATOR v0.9c (Mitosis, Disco Mode)
 
 Matches **MUTATOR v0.9c** (artifact version 1795888647-b194: mitosis.js v0.1, engine.js with the cell colony,

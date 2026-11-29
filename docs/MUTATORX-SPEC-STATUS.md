@@ -210,7 +210,7 @@ Stability 0.3, Bass Lock 1-2. Measured on the first 40 harmonics, one spectrum p
 The morph cycles through the same timbres every bar and drags the bass with it; the organism never repeats, moves
 the upper spectrum further than the morph, and leaves the low end untouched. Picture: `docs/demo/morph_vs_genetic.png`.
 
-## 7. Known limitations (0.3.0)
+## 7. Known limitations (0.4.0)
 
 - Untested on MPC hardware and in macOS hosts (built and tested on Linux: core, tests, VST3, the MPC native plugin
   and host simulator). The ARM MPC binaries are built by CI (needs zig).
@@ -228,6 +228,13 @@ the upper spectrum further than the morph, and leaves the low end untouched. Pic
 - Replay keeps the mutators' states, not the modulation (MUTATOR's mod frames), and the recording is not saved with
   the preset (a genetic state is 4 KB per change, up to 256 changes). Replay timing follows the service rate (~30 Hz
   live, every block offline).
+- Virus updates the slot's table at most every 20 ms (each update crossfaded); like Genetic it is one infection per
+  oscillator, shared by all voices. The Classic (v1) diseases and Virus Space are not ported yet.
+- Spores is one grain cloud for the whole synth; with Source Osc A / B it is added after the voices (it does not go
+  through each voice's filter). Whole Voice listens to the voices' output.
+- Swarm runs per voice (up to 8 extra phases per voice); its voices glide once per control block.
+- The MPC shows the most-used Virus / Spores / Swarm controls; the rest (fine shaping, clock settings, seeds) are
+  plugin parameters. The envelope curves, matrix slots 13-16 and OTT's finer settings left the skin for them.
 - Splice reads the table through a moving phase, so hard slice edges (Smooth 0) and x2 slices add some aliasing by
   design (x2 reads one mip level duller).
 

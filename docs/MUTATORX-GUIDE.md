@@ -125,6 +125,29 @@ stereo field, **Merge** = how hard they are pulled back to one centred cell, **O
 **Glide** = how slowly cells move to their new places. **One Cell** goes back to the start; the same **Seed** grows the
 same colony. The dish shows the cells: left / right is stereo, up / down is pitch, the white one is the first cell.
 
+## Virus, Spores and Swarm (0.4.0)
+
+**VIRUS** (desktop: VIRUS tab; MPC: MOD key, VIRUS page) infects the target oscillator's wave. Each case of the virus
+has a **Mode** (how it infects: Symbiotic blends into the mids, Parasitic eats them, Formant and Resonant add peaks,
+Subharmonic adds an octave below, Magnetic pulls partials, Dormant waits, Pulse throbs, Phase scrambles, Adaptive
+follows your playing, Decaying fades, Aggressive tears) and **DNA** (what it brings: the other oscillator or Hollow,
+Bell, Vocal, Glass, Growl, Random). **Infect** = how much; the **Cluster** sets where in the spectrum it lands and
+how it moves; **Protect** keeps the fundamental. The **Course** says how an infection runs: Each Note (incubation,
+then recovery; Recovery at the top = never), Steady, Waves, Relapse. **New Case** draws a new virus; **Cure** starts
+again. The screen shows the healthy harmonics (teal) and the infected ones (white).
+
+**SPORES** turns a sound into a cloud of grains: from Osc A, Osc B or the whole voice. **Size**, **Density**,
+**Scatter**, **Pitch** and **Width** shape the grains; **Tail** lets the cloud ring on after you let go, **Feedback**
+and **Spray** make it grow, **Chord** pitches grains to a chord, **Sync** locks them to the tempo, **Scan** /
+**Position** read further back, **Duck** keeps the cloud out of the way while you play, **Dormant** holds it back
+until a note has been held. Each step re-seeds the cloud's genes.
+
+**SWARM** surrounds the target oscillator with 2-8 voices that modulate each other. **Style** picks the shape
+(Cluster, Chord, Harmonic, Bell, Chaos, Drone, or Mixed), **Scale** keeps it in key, **Span** how far apart,
+**Warp** / **Chaos** / **Ring** how hard they modulate each other, **Glide** how slowly they move to a new shape.
+
+**Mutate All** (on every mutator page) makes every mutator that is on take one step.
+
 ## Disco Mode (desktop)
 
 Leave MUTATOR X silent for a few seconds and Osc A's screen turns into the word MUTATOR, animated, in the lit MUTATOR's

@@ -35,6 +35,17 @@ MUTATOR** word simulated in the plugin's header (click it: Disco, Wave pos, Enve
 **0.3.0** (MUTATOR v0.9c): **Mitosis**, a colony of up to 8 cells that divide, drift, pulse and scatter (each with
 its own pitch and stereo place), and **Disco Mode**, the word MUTATOR animated on Osc A's screen when it's quiet.
 
+**0.4.0** (MUTATOR v0.9d): three new mutators. **Virus** infects the wave with another sound's spectrum (12 modes,
+built-in DNA, a course of incubation and recovery), **Spores** turns the sound into a grain cloud, **Swarm** surrounds
+an oscillator with 2-8 voices that modulate each other. Mutate All, 35 new presets, and the mutator code tidied up the
+way MUTATOR's was.
+
+| Desktop | MPC |
+|---|---|
+| ![VIRUS tab](docs/img/mutatorx_virus.png) | ![VIRUS on the MPC](docs/img/mpc_virus.png) |
+| ![SPORES tab](docs/img/mutatorx_spores.png) | ![SPORES on the MPC](docs/img/mpc_spores.png) |
+| ![SWARM tab](docs/img/mutatorx_swarm.png) | ![SWARM on the MPC](docs/img/mpc_swarm.png) |
+
 | Desktop (MITOSIS tab) | MPC (MITOSIS) |
 |---|---|
 | ![MITOSIS tab](docs/img/mutatorx_mitosis.png) | ![MITOSIS on the MPC](docs/img/mpc_mitosis.png) |

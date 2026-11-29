@@ -11,6 +11,10 @@ the MUTATOR X specification ([MUTATORX-SPEC-STATUS.md](MUTATORX-SPEC-STATUS.md))
 | `helix-core/src/Genetics.cpp`, `include/helix/Genetics.h` | MUTATOR `genetics.js` (`genAnalyse`, `genCrossover`, `genMutate`, `genSanitise`, `GeneticOsc`) |
 | `helix-core/src/Splice.cpp`, `include/helix/Splice.h` | MUTATOR `splice.js` (`Splicer`) and `engine.js` `spliceFn` |
 | `helix-core/src/Mitosis.cpp`, `include/helix/Mitosis.h` | MUTATOR `mitosis.js` (`Cells`) and `engine.js` `mcGlide` / `mcSum` |
+| `helix-core/src/Virus.cpp`, `include/helix/Virus.h`, `src/VirusService.cpp` | MUTATOR `virus.js` and `engine.js` `vsUpdate` (v2 infection) |
+| `helix-core/src/Spores.cpp`, `include/helix/Spores.h` | MUTATOR `spores.js` and `engine.js` `spProc` |
+| `helix-core/src/Swarm.cpp`, `include/helix/Swarm.h`, `Oscillator.cpp` `renderSwarm` | MUTATOR `swarm.js` and `engine.js` `swProc` |
+| `helix-core/include/helix/MutatorKit.h` | MUTATOR's mutator table and shared clock settings (`index.html` / `engine.js`) |
 | `helix-desktop/src/DiscoMode.h` | MUTATOR `index.html` `discoFrame`, `discoDraw0`, `discoSeg` (Disco Mode) |
 | `helix-core/src/MutatorService.cpp` | MUTATOR `index.html` `mutClock`, `splTick`, the Replay functions (`rp*`, `mutStepped`) |
 | `helix-desktop/src/MutatorLight.h` | MUTATOR `index.html` `drawHelixLight`, `discoFeed`, `PALS`, the `.model.lit` CSS |
@@ -24,7 +28,7 @@ the MUTATOR X specification ([MUTATORX-SPEC-STATUS.md](MUTATORX-SPEC-STATUS.md))
 ## After a MUTATOR update
 
 1. **Get the new version.** Read the artifact "MUTATOR proof of concept" (its files: `engine.js`, `genetics.js`,
-   `splice.js`, `mitosis.js`, `fx.js`, `modsys.js`, `sdcard.js`, `index.html`; last synced: `docs/upstream/mutator-v0.9c/`) and note its version line (`MUTATOR v0.9: ...`, the `v=` query
+   `splice.js`, `mitosis.js`, `virus.js`, `spores.js`, `swarm.js`, `fx.js`, `modsys.js`, `sdcard.js`, `index.html`; last synced: `docs/upstream/mutator-v0.9d/`) and note its version line (`MUTATOR v0.9: ...`, the `v=` query
    on the script tags) in [CHANGELOG.md](../CHANGELOG.md).
 2. **Diff by area** against the last synced version (keep a copy of each synced version's files in
    `docs/upstream/mutator-<version>/` so the next diff is mechanical):
@@ -49,7 +53,7 @@ the MUTATOR X specification ([MUTATORX-SPEC-STATUS.md](MUTATORX-SPEC-STATUS.md))
 4. **MPC**: `helix-mpc/tools/sync_core.sh` (new core files), `helix-mpc/build.sh` (or `build.py --target native
    --toolchain gcc` without zig) for `params.json`, then `python3 helix-mpc/tools/make_skin.py --params
    helix-mpc/build/params.json --preview /tmp/prev` and `audit_skin.py` (32 pages maximum).
-5. **Desktop**: build the plugin; `-DHELIX_DESKTOP_SNAPSHOT=ON` and `MutatorXSnapshot /tmp/snap 69` (Breathing Supersaw; it also writes Disco Mode frames) to look at
+5. **Desktop**: build the plugin; `-DHELIX_DESKTOP_SNAPSHOT=ON` and `MutatorXSnapshot /tmp/snap 69` (Breathing Supersaw; 72, 88, 101 for the Virus, Spores and Swarm screens; it also writes Disco Mode frames) to look at
    every tab without a display.
 6. **Check against the specification**: update the status table in MUTATORX-SPEC-STATUS.md (what moved from
    Planned to Implemented), re-run the demonstration (`tools/genetic_demo_analyse.py`) if the genetic core changed.

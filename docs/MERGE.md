@@ -74,6 +74,24 @@ feature, or on the backlog below with a reason.
 | The silent "scope engine" for the Home screen | not needed (the desktop's wave views draw the tables) |
 | Settings pages regrouped (Lights / Colours / Disco on one page) | the desktop keeps them in the MUTATOR word's menu |
 
+## MUTATOR v0.9d update (MUTATOR X 0.4.0)
+
+| MUTATOR v0.9d | MUTATOR X 0.4.0 |
+|---|---|
+| Code clean-up (one mutator table, shared clocks) | done the same way: `MutatorKit.h` (ids, `mutClockParams`, `Handover`), one clock loop, `MutatorUtil.h`; Replay covers all seven mutators |
+| VIRUS v2 spectral infection (virus.js, engine `vsUpdate`) | ported: `Virus.h/.cpp`, `VirusService.cpp`. Applied non-real-time to the target slot's table (after Genetic), at most every 20 ms, each update crossfaded |
+| VIRUS v1 Classic (13 diseases) and the Virus Space | backlog |
+| SPORES (spores.js, engine `spProc`) | ported: `Spores.h/.cpp`; one cloud for the synth, fed by Osc A / B or the whole voice (MUTATOR's "in the osc" / "as FX" placements) |
+| SWARM (swarm.js, engine `swProc`) | ported: `Swarm.h/.cpp`, rendered per voice in the oscillator |
+| Mutate All | ported |
+| Ecosystem (mutators feed each other, chain reactions, whole-collection snapshots) | backlog |
+| Capture snapshots for every mutator, Replay save slots | backlog |
+| fx.js v0.7: Horizon space, new Motion FX, FX MOD colour, Insert MOD | backlog (HELIX's effect library and matrix cover much of it) |
+| 15 filter and 13 drive types | HELIX already has more filter models and drive types; MUTATOR's new ones are on the backlog where HELIX lacks them |
+| Organic Wave DNA, analogue drift | backlog |
+| New presets (Virus, Spores, Swarm) | 35 re-voiced; the Virus Classic presets wait for the Classic diseases |
+| abtest.html (A/B listening page) | not needed (a browser test page) |
+
 ## Left out: modular-only
 
 Not part of a plugin or an MPC instrument, so not ported: CV inputs 1-3 and their CV / Gate / Clock / Chord modes,
@@ -106,4 +124,6 @@ Daisy firmware notes (SDRAM, magic-circle oscillators, int16 buffers).
 4. Space: Shimmer Up / Shimmer Down / Black Hole Horizon modes in Super-Massive.
 5. Jet Flanger (through-zero) in the effect library.
 6. Re-voice MUTATOR's best ROM presets on MUTATOR X.
+6a. From v0.9d: Virus Classic diseases and Virus Space, the Ecosystem, Capture snapshots, Replay save slots, fx.js
+   v0.7 (Horizon, Motion FX, FX MOD, Insert MOD), Organic Wave DNA, analogue drift.
 7. Then the MUTATOR X specification's later phases: see [MUTATORX-SPEC-STATUS.md](MUTATORX-SPEC-STATUS.md).
