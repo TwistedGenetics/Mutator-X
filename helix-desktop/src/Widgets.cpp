@@ -265,6 +265,11 @@ void ModChip::mouseUp(const juce::MouseEvent&)
 
 void layoutRow(juce::Rectangle<int> area, std::initializer_list<juce::Component*> items, int gap)
 {
+    layoutRow(area, std::vector<juce::Component*>(items), gap);
+}
+
+void layoutRow(juce::Rectangle<int> area, const std::vector<juce::Component*>& items, int gap)
+{
     const int n = (int)items.size();
     if (n == 0) return;
     const int w = (area.getWidth() - gap * (n - 1)) / n;

@@ -691,6 +691,7 @@ private:
 #include "MutatorPage.h"
 #include "SplicePage.h"
 #include "MitosisPage.h"
+#include "NewMutatorsPage.h"
 
 // --------------------------------------------------------------------------------------------- FX tab
 
@@ -1409,13 +1410,16 @@ HelixEditor::HelixEditor(HelixProcessor& p) : AudioProcessorEditor(&p), proc_(p)
     tabs_.push_back(std::make_unique<MutatorTab>(proc_));
     tabs_.push_back(std::make_unique<SpliceTab>(proc_));
     tabs_.push_back(std::make_unique<MitosisTab>(proc_));
+    tabs_.push_back(makeVirusTab(proc_));
+    tabs_.push_back(makeSporesTab(proc_));
+    tabs_.push_back(makeSwarmTab(proc_));
     tabs_.push_back(std::make_unique<FxTab>(proc_));
     tabs_.push_back(std::make_unique<MatrixTab>(proc_));
     tabs_.push_back(std::make_unique<MixTab>(proc_));
     tabs_.push_back(std::make_unique<PerfTab>(proc_));
     tabs_.push_back(std::make_unique<GlobalTab>(proc_, *this));
-    const char* names[] = {"OSC", "MUTATOR", "SPLICE", "MITOSIS", "FX", "MATRIX", "MIX / OTT", "PERFORMER", "GLOBAL"};
-    for (int i = 0; i < 9; ++i)
+    const char* names[] = {"OSC", "MUTATOR", "SPLICE", "MITOSIS", "VIRUS", "SPORES", "SWARM", "FX", "MATRIX", "MIX / OTT", "PERFORM", "GLOBAL"};
+    for (int i = 0; i < 12; ++i)
     {
         auto* b = tabButtons_.add(new juce::TextButton(names[i]));
         b->onClick = [this, i] { showTab(i); };
@@ -1432,7 +1436,7 @@ HelixEditor::HelixEditor(HelixProcessor& p) : AudioProcessorEditor(&p), proc_(p)
     // (screenshots and UI checks).
     if (const char* prog = std::getenv("MUTATORX_START_PROGRAM")) proc_.setCurrentProgram(std::atoi(prog));
     const char* start = std::getenv("MUTATORX_START_PAGE");
-    showTab(start ? juce::jlimit(0, 8, std::atoi(start)) : 0);
+    showTab(start ? juce::jlimit(0, 11, std::atoi(start)) : 0);
     startTimerHz(30);
 }
 
@@ -1539,7 +1543,7 @@ void HelixEditor::resized()
     cpu_.setBounds(1040, 9, 150, 28);
     master_->setBounds(970, 2, 60, 44);
     int x = 8;
-    for (auto* b : tabButtons_) { b->setBounds(x, 54, 92, 24); x += 96; }
+    for (auto* b : tabButtons_) { b->setBounds(x, 54, 94, 24); x += 98; }
 }
 
 void HelixEditor::timerCallback()

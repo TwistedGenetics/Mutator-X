@@ -45,8 +45,8 @@ int main(int argc, char** argv)
     };
     run(1500);
     auto* he = dynamic_cast<HelixEditor*>(ed.get());
-    const char* names[] = {"osc", "mutator", "splice", "mitosis", "fx", "matrix", "mix", "performer", "global"};
-    for (int t = 0; t < 9; ++t)
+    const char* names[] = {"osc", "mutator", "splice", "mitosis", "virus", "spores", "swarm", "fx", "matrix", "mix", "performer", "global"};
+    for (int t = 0; t < 12; ++t)
     {
         if (he) he->showTab(t);
         run(700);

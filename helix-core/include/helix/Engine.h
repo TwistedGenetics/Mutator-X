@@ -188,6 +188,7 @@ public:
     void spliceCommand(int commands);              // SpliceCommand bits, any thread
     SpliceInfo spliceInfo() const;                 // non-real-time
     void mutatorCommand(int mutator, int commands);  // MutatorCommand bits for Virus / Spores / Swarm, any thread
+    void mutateAll();                              // MUTATOR's Mutate All: every mutator that is on makes one move now
     MutatorInfo mutatorInfo(int mutator) const;    // non-real-time
     SwarmInfo swarmInfo() const;                   // non-real-time
     SporesInfo sporesInfo() const;                 // non-real-time

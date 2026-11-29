@@ -218,6 +218,14 @@ void Engine::mutatorCommand(int m, int commands)
     if (m >= 0 && m < kNumMutators) mutCmd_[m].fetch_or(commands, std::memory_order_acq_rel);
 }
 
+void Engine::mutateAll()
+{
+    for (int s = 0; s < kNumTableSlots; ++s) if (params_.getBool(mutil::gp(s, P_GA_ON))) geneticCommand(s, GC_STEP);
+    if (params_.getBool(P_SP_ON)) spliceCommand(SC_STEP);
+    if (params_.getBool(P_MT_ON)) mitosisCommand(MC_STEP);
+    for (int m : {MUT_VIRUS, MUT_SPORES, MUT_SWARM}) if (params_.getBool(mutClockParams(m).on)) mutatorCommand(m, MCMD_STEP);
+}
+
 MutatorInfo Engine::mutatorInfo(int m) const
 {
     std::lock_guard<std::recursive_mutex> lk(nrt_);

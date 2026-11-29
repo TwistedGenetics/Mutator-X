@@ -109,3 +109,4 @@ private:
 
 // Lays children out in a row of equal cells.
 void layoutRow(juce::Rectangle<int> area, std::initializer_list<juce::Component*> items, int gap = 4);
+void layoutRow(juce::Rectangle<int> area, const std::vector<juce::Component*>& items, int gap = 4);
