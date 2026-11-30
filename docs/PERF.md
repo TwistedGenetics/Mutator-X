@@ -152,3 +152,23 @@ qemu's timing says nothing about real hardware, so no ARM CPU numbers come from 
    orientation).
 
 When real numbers exist, put them in a "Measured: MPC" section here and recalibrate the CPU guard's default budget.
+
+## Band-limited steps (sub and character oscillators)
+
+The sub oscillator's square / saw / triangle and the character oscillators' saws and pulses add each jump as a
+band-limited step through a 128-float ring per oscillator (`helix/Blep.h`, from Paula's Revenge): a 64-tap
+multiply-add per jump, plus one read a sample. Instructions per second of audio, one voice at 48 kHz (callgrind,
+x86-64, `-O2`), against the 2-point polyBLEP it replaced:
+
+| | polyBLEP | band-limited |
+|---|---|---|
+| char HOOVER, C3 | 9.2 M | 11.2 M (+21%) |
+| char HOOVER, C6 | 9.3 M | 12.8 M (+37%) |
+| char RAVE, C6 | 11.2 M | 16.2 M (+44%) |
+| char DREAD, C6 | 15.6 M | 14.9 M (-4%) |
+| char DREAD HOOVER, C6 | 14.5 M | 12.8 M (-12%) |
+| char ROLL REESE, C6 | 11.6 M | 15.6 M (+34%) |
+| char ROLL HOOVER, C6 | 19.5 M | 23.2 M (+19%) |
+
+The step table (about 66 KB, shared by the engine's voices) is built in `Engine::prepare` when the rate changes:
+about 20 ms on x86.

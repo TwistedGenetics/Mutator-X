@@ -400,7 +400,7 @@ void Voice::render(const EngineContext& ctx, float* l, float* r, int n)
         const float div = vp[P_SUB_OCT] >= 0.5f ? 24.0f : 12.0f;
         sub_.render((int)vp[P_SUB_SHAPE], noteToHz(clamp(pitch_ - div + bend, -24.0f, 140.0f)), vp[P_SUB_LEVEL], sub_buf_, n);
     }
-    else bufClear(sub_buf_, n);
+    else { bufClear(sub_buf_, n); sub_.silence(); }
     if (vp[P_NOISE_ON] >= 0.5f)
     {
         const float ratio = vp[P_NOISE_PITCH] >= 0.5f ? fastExp2((pitch_ - 60.0f + bend) / 12.0f) : 1.0f;

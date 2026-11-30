@@ -30,6 +30,8 @@ public:
     struct ModOffset { int param; float norm; };
 
     void prepare(float sampleRate);
+    // the band-limited step table (the engine's, at this rate) for the sub and character oscillators' jumps
+    void setBlep(const BlepTable* t) { sub_.setBlep(t); co_.setBlep(t); }
     void start(const NoteStart& s);
     // Steal: fade the current sound out over ~3 ms, then start the new note (click-free).
     void steal(const NoteStart& s);

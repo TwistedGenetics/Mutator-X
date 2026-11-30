@@ -83,6 +83,9 @@ void CharOsc::render(int type, float note, const CharKnobs& k, float* out, int n
     const bool fresh = pendingFresh_ || switched;
     pendingStart_ = pendingFresh_ = false;
     lastType_ = type;
+    // the band-limited step table for the engines' jumps (their 2-point polyBLEP otherwise)
+    d.hv.blep = blep_; d.db.blep = blep_; d.rl.blep = blep_;
+    if (start && fresh) d.rl.clearBlep();   // (Hoover and Dread Bass clear theirs on a fresh start)
     // Output trims: each engine's level brought to about a HELIX oscillator's (RMS ~0.2 on a held C2, like Osc A's default saw)
     switch (fam)
     {

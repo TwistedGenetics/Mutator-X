@@ -11,6 +11,7 @@
 #include "helix/Math.h"
 #include "helix/TableRead.h"
 #include "helix/Halfband.h"
+#include "helix/Blep.h"
 #include "helix/Splice.h"
 #include "helix/Mitosis.h"
 #include "helix/Swarm.h"
@@ -107,17 +108,23 @@ private:
     HalfbandDecimator decL_, decR_;
 };
 
-// Sub oscillator: sine / triangle / square / saw (polyBLEP for the edges).
+// Sub oscillator: sine / triangle / square / saw. The square's and saw's jumps are band-limited steps (Blep.h; they
+// were a 2-point polyBLEP, whose leftovers folded back about 44 dB down on a high note); the triangle integrates the
+// band-limited square. Without a table (setBlep) the edges are naive.
 class SubOscillator
 {
 public:
     void setSampleRate(float sr) { invSr_ = 1.0f / sr; }
-    void start(float phase) { phase_ = wrap01(phase); }
+    void setBlep(const BlepTable* t) { blep_ = t; }
+    void start(float phase) { phase_ = wrap01(phase); ring_.clear(); }
     void render(int shape, float freqHz, float level, float* out, int n);
+    void silence() { ring_.clear(); }   // (not rendered: no half-finished step left for later)
 private:
     float invSr_ = 1.0f / 44100.0f;
     float phase_ = 0.0f;
     float triState_ = 0.0f;
+    const BlepTable* blep_ = nullptr;
+    BlepRing ring_;
 };
 
 // Noise and texture source: plays shared, pre-generated loops (white, pink, brown, vinyl, tape hiss, crackle).

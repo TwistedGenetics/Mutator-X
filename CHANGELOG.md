@@ -1,5 +1,15 @@
 # MUTATOR X version history
 
+## Unreleased: band-limited sub and character oscillators (HELIX fix)
+
+HELIX's `bandlimited-osc` change, merged across as docs/SYNC.md describes: the sub oscillator's square / saw /
+triangle and the character oscillators' saws and pulses (Hoover, Dread Bass, Rollers) are minimum-phase band-limited
+steps (`helix/Blep.h`, from Paula's Revenge) instead of a 2-point polyBLEP. On a held C6 their folded harmonics go from
+-44..-96 dBc to -91..-140 dBc (ROLL HOOVER -45 -> -70, its own PWM); `tests/test_bandlimited.cpp`. The wavetable,
+genetic, Mitosis and Swarm oscillators read band-limited mipmaps and are unchanged (-136 dBc). Golden fingerprints
+regenerated: 10 of 107 presets moved (Dive Bomb's centroid +9%, the top octave the polyBLEP dulled; the rest within
+4% / 0.2 dB); no version bump.
+
 ## 0.4.0 (29 Nov 2026): MUTATOR v0.9d (Virus, Spores, Swarm, code clean-up)
 
 Matches **MUTATOR v0.9d** (artifact version 1795947584-163e: virus.js, spores.js, swarm.js, the bigger engine.js,

@@ -247,6 +247,7 @@ private:
     bool morphing_ = false;
     void updateSceneMorph(int n);
     EngineContext ctx_;
+    BlepTable blep_;   // the band-limited step at this rate, shared by the voices' sub and character oscillators
     Voice voices_[kMaxVoices];
     FxChain fx_;
     fxlib::Slot lib_[fxlib::kNumSlots];

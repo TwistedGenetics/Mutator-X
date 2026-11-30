@@ -42,7 +42,8 @@ void Engine::prepare(double sampleRate, int maxBlockSize)
     sampleRate_ = sampleRate;
     maxBlock_ = maxBlockSize;
     ctx_.sampleRate = (float)sampleRate;
-    for (Voice& v : voices_) v.prepare((float)sampleRate);
+    if (blep_.rate() != sampleRate) blep_.build(sampleRate);   // (a few ms, on a new rate only)
+    for (Voice& v : voices_) { v.prepare((float)sampleRate); v.setBlep(&blep_); }
     fx_.prepare((float)sampleRate);
     ott_.prepare(sampleRate);
     cloud_.prepare(sampleRate);

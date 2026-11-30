@@ -1,4 +1,5 @@
-// Ported into HELIX from TwistedGenetics' own logue SDK unit (see README.md here); sample rate made settable.
+// Ported into HELIX from TwistedGenetics' own logue SDK unit (see README.md here); sample rate made settable, and the
+// saws' jumps band-limited through helix/Blep.h when a table is given (`blep`; they were a 2-point polyBLEP).
 #pragma once
 /*
  *  hoover_dsp.h — Hoover / Reese oscillator DSP core (portable C++, no SDK deps)
@@ -16,6 +17,7 @@
 
 #include <cstdint>
 #include <cmath>
+#include "../../include/helix/Blep.h"   // HELIX: band-limited steps for the saws' jumps
 
 namespace hoover {
 
@@ -121,6 +123,9 @@ class Engine {
  public:
   Params params;
   float  mod[kNumModDest][kMaxVoices];  // per-voice mod offsets from the mk2 matrix
+  // HELIX: the band-limited step table at this rate (not owned). With one, each saw's wrap is a band-limited step
+  // (ring_) instead of the 2-point polyBLEP, whose leftovers folded back about 50 dB down on a high note.
+  const helix::BlepTable *blep = nullptr;
 
   Engine() { reset(); }
 
@@ -144,6 +149,7 @@ class Engine {
       driveMk_[v] = 1.f;
       driveWet_[v] = 0.f;
       fresh_[v] = true;
+      ring_[v].clear();
     }
     rng_ = 0x9E3779B9u;
     for (int d = 0; d < kNumModDest; d++)
@@ -156,7 +162,7 @@ class Engine {
   void trigger(int v, bool fresh = false) {
     if (v < 0 || v >= kMaxVoices) return;
     dive_[v] = 1.f;
-    if (fresh) fresh_[v] = true;
+    if (fresh) { fresh_[v] = true; ring_[v].clear(); }
   }
 
   // Render one voice. note = MIDI note number (fractional ok). out gets 'frames' mono samples.
@@ -183,6 +189,7 @@ class Engine {
   float driveMk_[kMaxVoices];
   float driveWet_[kMaxVoices];
   bool  fresh_[kMaxVoices];
+  helix::BlepRing ring_[kMaxVoices];  // HELIX: the voice's saws' band-limited jumps (sample 0 of the block = next take)
   uint32_t rng_;
 
   float rand11() {  // white -1..1
@@ -281,7 +288,30 @@ class Engine {
       float tw = twinPh_[v][k];
       const float twInc = (twinEnd[k] - tw) * invN;
 
-      if (twin) {
+      if (blep) {
+        // HELIX: naive saws; each wrap (found as the phase moves on, so exact under the dt ramp) adds its jump to the
+        // ring at the sample after it. The twin wraps where ph + tw crosses an integer.
+        const helix::BlepTable &tab = *blep;
+        helix::BlepRing &ring = ring_[v];
+        const float g = twin ? 0.5f : 1.f;
+        const float lag = 2.f * tab.delay();  // the ramps held back by the step's delay (no DC that follows the pitch)
+        for (int i = 0; i < frames; i++) {
+          float s = 2.f * ph - 1.f - lag * dt;
+          float np = ph + dt;
+          if (np >= 1.f) { np -= 1.f; ring.add(tab, -2.f * g, np / dt, i + 1); }
+          if (twin) {
+            const float u = ph + tw;  // (>= 0: truncation is floor)
+            const float d = dt + twInc, un = u + d;
+            const float fu = (float)(int32_t)u, fn = (float)(int32_t)un;
+            s += 2.f * (u - fu) - 1.f - lag * d;
+            if (fn > fu && d > 0.f) ring.add(tab, -2.f * g, (un - fn) / d, i + 1);
+            tw += twInc;
+          }
+          out[i] += g * s;
+          ph = np;
+          dt += dtInc;
+        }
+      } else if (twin) {
         for (int i = 0; i < frames; i++) {
           const float s1 = blepSaw(ph, dt);
           const float ph2 = wrap01(ph + tw);
@@ -314,7 +344,9 @@ class Engine {
     const float gInc = (gEnd - g) * invN, mkInc = (mkEnd - mk) * invN, wetInc = (wetEnd - wet) * invN;
     const bool clean = wet <= 0.f && wetEnd <= 0.f;
     constexpr float kHead = 1.f / 3.f;  // stack + sub peaks ~3 -> ~1 into the clipper
+    const bool bl = blep != nullptr;
     for (int i = 0; i < frames; i++) {
+      if (bl) out[i] += ring_[v].take();  // HELIX: the jumps' band-limited steps, before any gain or drive
       const float x = out[i] * stackGain + subGain * sinUnit(sph);
       sph += sdt;
       if (sph >= 1.f) sph -= 1.f;

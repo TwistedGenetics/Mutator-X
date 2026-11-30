@@ -7,6 +7,8 @@
 
 namespace helix {
 
+class BlepTable;
+
 enum CharType : int
 {
     kCharOff = 0,
@@ -34,6 +36,9 @@ public:
     CharOsc();
     ~CharOsc();
     void prepare(float sr) { sr_ = sr; }
+    // The band-limited step table at this rate (not owned; the engine's): the engines' saw and pulse jumps become
+    // band-limited steps. Without one they keep their 2-point polyBLEP.
+    void setBlep(const BlepTable* t) { blep_ = t; }
     // Note start. fresh: the voice was silent (phases restart, every hit the same).
     void start(bool fresh);
     // Mono output, n samples (overwrites). note: fractional MIDI note including bend and glide.
@@ -42,6 +47,7 @@ private:
     struct Impl;
     std::unique_ptr<Impl> d_;
     float sr_ = 48000.0f;
+    const BlepTable* blep_ = nullptr;
     int lastType_ = -1;
     bool pendingStart_ = false, pendingFresh_ = false;
 };

@@ -463,19 +463,18 @@ void WtOscillator::renderPlain(const Wavetable* wt, const OscBlock& b, const Osc
 
 // --------------------------------------------------------------------------------------------- sub
 
-static inline float polyBlep(float t, float dt)
-{
-    if (t < dt) { t /= dt; return t + t - t * t - 1.0f; }
-    if (t > 1.0f - dt) { t = (t - 1.0f) / dt; return t * t + t + t + 1.0f; }
-    return 0.0f;
-}
-
+// The square's and saw's jumps are band-limited steps through ring_ (Blep.h), found as the phase moves on, so the
+// next sample's take() carries them (no lookahead needed: the step is minimum phase). Naive values are unchanged but
+// for the saw's ramp, held back by the step's delay (else a DC offset that follows the pitch).
 void SubOscillator::render(int shape, float freqHz, float level, float* out, int n)
 {
     const float dt = clamp(freqHz * invSr_, 0.0f, 0.45f);
+    const BlepTable* tab = shape == 0 ? nullptr : blep_;
+    const float rampLag = tab ? 2.0f * dt * tab->delay() : 0.0f;
     for (int i = 0; i < n; ++i)
     {
         const float p = phase_;
+        const float c = tab ? ring_.take() : 0.0f;
         float s;
         switch (shape)
         {
@@ -483,25 +482,21 @@ void SubOscillator::render(int shape, float freqHz, float level, float* out, int
             case 1:
             {
                 // Integrated band-limited square -> triangle (leaky integrator keeps DC away)
-                float sq = p < 0.5f ? 1.0f : -1.0f;
-                sq += polyBlep(p, dt);
-                sq -= polyBlep(wrap01(p + 0.5f), dt);
+                const float sq = (p < 0.5f ? 1.0f : -1.0f) + c;
                 triState_ = triState_ * 0.9995f + 4.0f * dt * sq;
                 s = triState_;
                 break;
             }
-            case 2:
-            {
-                s = p < 0.5f ? 1.0f : -1.0f;
-                s += polyBlep(p, dt);
-                s -= polyBlep(wrap01(p + 0.5f), dt);
-                s *= 0.7f;
-                break;
-            }
-            default: s = (2.0f * p - 1.0f - polyBlep(p, dt)) * 0.8f; break;
+            case 2: s = ((p < 0.5f ? 1.0f : -1.0f) + c) * 0.7f; break;
+            default: s = (2.0f * p - 1.0f - rampLag + c) * 0.8f; break;
         }
         out[i] = s * level;
         float np = p + dt;
+        if (tab && dt > 0.0f)
+        {
+            if (np >= 1.0f) ring_.add(*tab, shape >= 3 ? -2.0f : 2.0f, (np - 1.0f) / dt);   // the wrap: saw falls, square rises
+            if (shape < 3 && p < 0.5f && np >= 0.5f) ring_.add(*tab, -2.0f, (np - 0.5f) / dt);   // the square's middle
+        }
         phase_ = np - (float)(int)np;
     }
 }

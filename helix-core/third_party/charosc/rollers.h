@@ -1,4 +1,5 @@
-// Ported into HELIX from TwistedGenetics' own logue SDK unit (see README.md here); sample rate made settable.
+// Ported into HELIX from TwistedGenetics' own logue SDK unit (see README.md here); sample rate made settable, and the
+// upper saws' jumps band-limited through helix/Blep.h when a table is given (`blep`; they were a 2-point polyBLEP).
 #pragma once
 /*
  * Rollers - jungle / drum & bass bass oscillator
@@ -23,6 +24,7 @@
  */
 
 #include <stdint.h>
+#include "../../include/helix/Blep.h"  // HELIX: band-limited steps for the upper saws' jumps
 
 // Anonymous namespace: keeps DSP symbols internal so the unit only exports
 // the logue SDK callbacks (same as Korg's examples).
@@ -133,6 +135,11 @@ inline float flushDenorm(float x) { return absf(x) < 1e-20f ? 0.f : x; }
 
 class Rollers {
  public:
+  // HELIX: the band-limited step table at this rate (not owned). With one, each upper saw's wrap (and the HOOVER
+  // pulse's second edge) is a band-limited step (ring_) instead of the 2-point polyBLEP, whose leftovers folded back
+  // about 48 dB down on a high note.
+  const helix::BlepTable *blep = nullptr;
+  void clearBlep() { ring_.clear(); }
   enum Param {
     kBlend = 0,  // Knob A
     kDetune,     // Knob B
@@ -285,6 +292,8 @@ class Rollers {
     const bool has_upper = mode != kModeSub;
     const bool hoover = mode == kModeHoover;
     const float w0 = clampf(w0_, 0.f, 0.45f);
+    const bool bl = blep != nullptr;  // HELIX
+    if (!has_upper) ring_.clear();
 
     // ---- Envelopes: pitch drop (whole osc) and hoover attack dip ----
     // Drop time 0..100% -> time constant 5 ms .. ~800 ms
@@ -447,6 +456,28 @@ class Rollers {
             hoov_env = 0.f;
           }
         }
+        if (bl) {
+          // HELIX: naive saws; each wrap, found as the phase moves on, adds its band-limited step from the next sample
+          for (int v = 0; v < nv; ++v) {
+            ratio[v] += d_ratio[v];
+            const float dt = clampf(wu * ratio[v], 1e-6f, 0.45f);
+            const float t = ph[v];
+            float tn = t + dt;
+            float s = 2.f * t - 1.f;  // (its ramp held back by the step's delay below: no DC that follows the pitch)
+            if (tn >= 1.f) { tn -= 1.f; ring_.add(*blep, hoover ? -3.f : -2.f, tn / dt, 1); }
+            if (hoover) {
+              // 1.5 saw(t) - 0.5 saw(t + pw): the second saw's edge is found where it's read (pw steps once a
+              // block, so an edge the step itself moved across is still caught once)
+              float t2 = t + pw[v];
+              if (t2 >= 1.f) t2 -= 1.f;
+              if (t2 < dt) ring_.add(*blep, 1.f, t2 / dt, 0);
+              s = 1.5f * s - 0.5f * (2.f * t2 - 1.f);
+            }
+            up += s - 2.f * dt * blep->delay();  // (HOOVER: 1.5 - 0.5 of the same slope)
+            ph[v] = tn;
+          }
+          up += ring_.take();
+        } else
         for (int v = 0; v < nv; ++v) {
           ratio[v] += d_ratio[v];
           const float dt = clampf(wu * ratio[v], 1e-6f, 0.45f);
@@ -612,6 +643,7 @@ class Rollers {
   float dc_x1_, dc_y1_, lp_z_;
   float hold_acc_, hold_val_;
   float blend_z_, drive_z_, crunch_z_, tone_z_;
+  helix::BlepRing ring_;  // HELIX: the upper saws' band-limited jumps
 };
 
 }  // namespace

@@ -1,4 +1,6 @@
-// Ported into HELIX from TwistedGenetics' own logue SDK unit (see README.md here); sample rate made settable.
+// Ported into HELIX from TwistedGenetics' own logue SDK unit (see README.md here); sample rate made settable, and (in
+// the one-voice Engine<float> HELIX uses) the square's and pulses' jumps band-limited through helix/Blep.h when a table
+// is given (`blep`; they were a 2-point polyBLEP).
 #pragma once
 /*
  * Dread Bass - jungle / DnB character-bass oscillator (DSP core)
@@ -63,6 +65,8 @@
 
 #include <stdint.h>
 #include <string.h>
+#include <type_traits>
+#include "../../include/helix/Blep.h"  // HELIX: band-limited steps for the square's and pulses' jumps
 
 namespace dread {
 
@@ -255,6 +259,11 @@ template <class V>
 class Engine {
  public:
   enum { N = LaneInfo<V>::N };
+  // HELIX: the band-limited step table at this rate (not owned; Engine<float> only). With one, each saw edge of the
+  // square and the pulses is a band-limited step (ring_) instead of the 2-point polyBLEP, whose leftovers folded back
+  // about 59 dB down on a high note.
+  const helix::BlepTable *blep = nullptr;
+  static constexpr bool kBlep = std::is_same<V, float>::value;
 
   void init() {
     p_timbre_ = 700.f / 1023.f;
@@ -337,6 +346,7 @@ class Engine {
   // A voice that is still sounding keeps its phases so it doesn't click.
   void noteOn(int lane, bool fresh, bool legato = false) {
     if (fresh) {
+      ring_.clear();
       lset(t_, lane, 0.f);
       lset(t2_, lane, 0.f);
       lset(ts_, lane, 0.f);
@@ -560,6 +570,17 @@ class Engine {
         // band-limited square
         V idt = idt_;
         const V iinc = (idtEnd - idt) * invLen;
+        if constexpr (kBlep) {
+          if (blep) {
+            // HELIX: the naive square, its edges (where t or t + 0.5 wrapped in the step just taken, W_) through the ring
+            for (int i = 0; i < len; ++i) {
+              const float c = blepSq(T_[i], 0.5f, W_[i], 0.8f);
+              C_[i] = c + ring_.take();
+            }
+            idt = idtEnd;
+          }
+        }
+        if (!kBlep || !blep)
         for (int i = 0; i < len; ++i) {
           idt += iinc;
           const V t = T_[i];
@@ -627,6 +648,17 @@ class Engine {
         V idt = idt_, pw = pw_;
         const V iinc = (idtEnd - idt) * invLen;
         const V pinc = (pwEnd - pw) * invLen;
+        if constexpr (kBlep) {
+          if (blep) {
+            // HELIX: two naive pulses (osc 2 moves hRatio2 as fast), their edges through the ring
+            for (int i = 0; i < len; ++i) {
+              pw += pinc;
+              const float c = blepSq(T_[i], pw, W_[i], 0.62f) + blepSq(T2_[i], pw, W_[i] * hRatio2, 0.62f);
+              C_[i] = c + ring_.take();
+            }
+          }
+        }
+        if (!kBlep || !blep)
         for (int i = 0; i < len; ++i) {
           idt += iinc;
           pw += pinc;
@@ -796,6 +828,18 @@ class Engine {
 
   // scratch buffers for the passes
   V T_[kMaxBlock], T2_[kMaxBlock], S_[kMaxBlock], W_[kMaxBlock], C_[kMaxBlock];
+
+  // HELIX: band-limited jumps (Engine<float>)
+  helix::BlepRing ring_;
+  // saw(t) - saw(t + w), x gain, for a phase t that has just moved on by dt: the naive pulse; any edge it crossed in
+  // that step goes into the ring for this sample (falling where t wrapped, rising where t + w did)
+  float blepSq(float t, float w, float dt, float gain) {
+    if (dt <= 0.f) return gain * ((2.f * t - 1.f) - (2.f * fracp(t + w) - 1.f));
+    const float u = fracp(t + w);
+    if (t < dt) ring_.add(*blep, -2.f * gain, t / dt);
+    if (u < dt) ring_.add(*blep, 2.f * gain, u / dt);
+    return gain * ((2.f * t - 1.f) - (2.f * u - 1.f));
+  }
 };
 
 typedef Engine<float> DreadBass1;
